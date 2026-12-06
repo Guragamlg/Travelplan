@@ -1,4 +1,4 @@
-const SHELL_VERSION = 'long-way-shell-v4';
+const SHELL_VERSION = 'long-way-shell-v5';
 
 export async function prepareOffline(): Promise<boolean> {
   if (!('serviceWorker' in navigator) || !('caches' in window)) return false;
@@ -6,7 +6,7 @@ export async function prepareOffline(): Promise<boolean> {
     const registration = await navigator.serviceWorker.register('/sw.js', {updateViaCache:'none'});
     await navigator.serviceWorker.ready;
     // Do not claim an old worker's cache is ready while a newer shell is installing.
-    const pending = registration.installing || registration.waiting;
+    const pending = registration.installing || registration.waiting || (registration.active?.state === 'activating' ? registration.active : null);
     if (pending && pending.state !== 'activated') {
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => { pending.removeEventListener('statechange', change); reject(new Error('Offline update timed out.')); }, 30000);

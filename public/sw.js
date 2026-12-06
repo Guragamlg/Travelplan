@@ -1,5 +1,5 @@
 /* Save the application shell and licensed photographs before leaving Wi-Fi. */
-const CACHE = 'long-way-shell-v4';
+const CACHE = 'long-way-shell-v5';
 const WIKI_CACHE = 'long-way-wiki-v1';
 const CORE = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
   '/photos/coast.webp','/photos/sydney.webp','/photos/brisbane.webp','/photos/mountains.webp','/photos/byron.webp','/photos/fireworks.webp','/photos/koala.webp','/photos/kangaroo.webp','/photos/dunes.webp',
@@ -50,14 +50,16 @@ self.addEventListener('fetch', event => {
     event.respondWith(fetch(request).then(async response => {
       if (response.ok) { try { await (await caches.open(CACHE)).put('/', response.clone()); } catch { /* Keep the online response even if storage is full. */ } }
       return response;
-    }).catch(async () => (await caches.match('/')) || new Response('The offline guide is not saved yet. Reconnect and open it once online.', {status:503,headers:{'Content-Type':'text/plain'}})));
+    }).catch(async () => (await (await caches.open(CACHE)).match('/')) || new Response('The offline guide is not saved yet. Reconnect and open it once online.', {status:503,headers:{'Content-Type':'text/plain'}})));
     return;
   }
   if (url.pathname.startsWith('/_next/') || CORE.includes(url.pathname)) {
-    event.respondWith(caches.match(request).then(async cached => {
+    event.respondWith(caches.open(CACHE).then(async cache => {
+      // Never read from an older worker's cache, even while an upgrade is activating.
+      const cached = await cache.match(request);
       if (cached) return cached;
       const response = await fetch(request);
-      if (response.ok) { try { await (await caches.open(CACHE)).put(request, response.clone()); } catch { /* Storage can be unavailable in private mode. */ } }
+      if (response.ok) { try { await cache.put(request, response.clone()); } catch { /* Storage can be unavailable in private mode. */ } }
       return response;
     }));
   }

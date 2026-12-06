@@ -87,7 +87,7 @@ try {
   assert.deepEqual(await pa.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]),[390,390]);
   await waitSaved(pa);await closeDialog(pa);await waitSaved(pb);await closeDialog(pb);
   const cache=await pa.evaluate(async()=>({names:await caches.keys(),icon:!!(await caches.match('/icons/icon.svg'))}));
-  assert.ok(cache.names.includes('long-way-shell-v4'));assert.equal(cache.icon,true);
+  assert.ok(cache.names.includes('long-way-shell-v5'));assert.equal(cache.icon,true);
 
   await pa.getByRole('button',{name:'Family',exact:true}).click();
   await pa.getByLabel('Private home base address').fill('PRIVATE TEST ADDRESS 123');
@@ -174,6 +174,28 @@ try {
   await failing.getByRole('button',{name:'Save privately'}).click();
   await failing.getByText('Could not save the address. Check this browser’s storage permissions.').waitFor();
   await blocked.close();
+  // Simulate a previously installed worker, then update it. Readiness must wait
+  // for activation, and fetches must ignore unrelated/older caches.
+  const upgrade=await browser.newContext(options);await configure(upgrade);
+  const oldWorker=(await readFile('public/sw.js','utf8')).replaceAll('long-way-shell-v5','long-way-shell-v3');
+  await upgrade.route('**/sw.js',route=>route.fulfill({status:200,contentType:'application/javascript',body:oldWorker}));
+  const up=await upgrade.newPage();up.on('pageerror',error=>errors.push(error.message));
+  await up.goto(`${base}/manifest.webmanifest`);
+  await up.evaluate(async()=>{const cache=await caches.open('unrelated-old-cache');await cache.put('/icons/icon.svg',new Response('OUTDATED ICON'));});
+  await up.goto(base,{waitUntil:'load'});
+  await up.waitForFunction(async()=>(await caches.keys()).includes('long-way-shell-v3'));
+  await up.getByRole('button',{name:/Connection status/}).click();
+  await up.getByText('Offline save not confirmed').waitFor();
+  await upgrade.unroute('**/sw.js');
+  await up.evaluate(async()=>{const registration=await navigator.serviceWorker.getRegistration();await registration.update();});
+  await up.getByRole('button',{name:'Retry'}).click();
+  await up.getByText('Guide saved offline').waitFor({timeout:45000});
+  const upgraded=await up.evaluate(async()=>({keys:await caches.keys(),state:(await navigator.serviceWorker.getRegistration()).active.state}));
+  assert.equal(upgraded.state,'activated');assert.ok(upgraded.keys.includes('long-way-shell-v5'));assert.ok(!upgraded.keys.includes('long-way-shell-v3'));
+  await upgrade.setOffline(true);
+  assert.match(await up.evaluate(async()=>(await fetch('/icons/icon.svg')).text()),/<svg/);
+  await up.reload({waitUntil:'domcontentloaded'});await up.getByRole('heading',{name:/The long way/}).waitFor();
+  await upgrade.close();
   assert.deepEqual(errors,[]);
-  console.log(`Browser smoke passed: offline shell, cross-tab persistence, save-failure warning, PDF/ICS, ${acodes.length} QR pages, private address isolation, map fallback, local text and voice.`);
+  console.log(`Browser smoke passed: offline shell and upgrade, cross-tab persistence, save-failure warning, PDF/ICS, ${acodes.length} QR pages, private address isolation, map fallback, local text and voice.`);
 } finally {await browser.close();}
