@@ -40,6 +40,22 @@ test('nearby search filters unnamed results and preserves coordinates and dietar
   finally{globalThis.fetch=originalFetch;}
 });
 
+test('nearby search falls back to a bounded Nominatim restaurant query when Overpass is unavailable',async()=>{
+  const requests:string[]=[];
+  globalThis.fetch=async input=>{
+    const url=String(input);requests.push(url);
+    if(url.includes('overpass-api.de'))throw new Error('service unavailable');
+    return json([{place_id:42,name:'Family Cafe',lat:'-27.47',lon:'153.02',type:'restaurant',display_name:'Family Cafe, Mary St, Brisbane',extratags:{cuisine:'malaysian','diet:halal':'yes'}},{place_id:43,name:'Missing location',lat:'invalid',lon:'153.02'}]);
+  };
+  try{
+    const response=await nearby(req('/api/nearby?lat=-27.47&lon=153.02'));const body=await response.json();
+    assert.equal(response.status,200);assert.equal(body.source,'Nominatim fallback');assert.equal(body.places.length,1);
+    assert.equal(body.places[0].type,'malaysian');assert.deepEqual(body.places[0].dietary,['halal']);assert.equal(body.places[0].lat,-27.47);
+    assert.equal(new URL(requests[1]).searchParams.get('bounded'),'1');assert.ok(new URL(requests[1]).searchParams.has('viewbox'));
+    globalThis.fetch=async()=>{throw new Error('offline');};assert.equal((await nearby(req('/api/nearby?lat=-27.47&lon=153.02'))).status,503);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
 test('place lookup returns only Wikimedia photos with file-page attribution',async()=>{
   let trusted=true;
   globalThis.fetch=async input=>{
