@@ -1,0 +1,111 @@
+'use client';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, CalendarPlus, Camera, Check, ChevronDown, CircleDollarSign, CloudSun, Download, ExternalLink, MapPin, Pencil, Plus, Search, SlidersHorizontal, UtensilsCrossed, X } from 'lucide-react';
+import { chapters, dayByNumber, days, mapsUrl, type Day, type Place } from '@/lib/trip';
+import { downloadCalendar, downloadPlacePDF, downloadTripPDF } from '@/lib/documents';
+import { placesForDay } from '@/lib/trip-events';
+import { dayPhoto, placePhoto } from '@/lib/place-photos';
+import { useTrip } from './TripContext';
+import { Dialog, formatShortDate, Label, Photo } from './ui';
+
+type Nearby = {id:number; name:string; type:string; address:string; dietary:string[]; lat?:number; lon?:number};
+type RemotePhoto = {url:string;credit:string;license:string;source:string};
+type Enriched = {latitude:number|null; longitude:number|null; photo:RemotePhoto|null};
+
+function StopPhoto({day,place}:{day:Day;place:Place}) {
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>setFailed(false),[place.photoUrl]);
+  const info=placePhoto(day,place), remote=!!place.photoUrl && !failed;
+  return <div className="stop-photo">{remote?<img src={place.photoUrl} alt={`Wikipedia photo for ${place.name}`} loading="lazy" onError={()=>setFailed(true)}/>:<Photo name={info.name} alt={info.alt} loading="lazy"/>}<span>{remote?'WIKIPEDIA PHOTO':info.caption}</span></div>;
+}
+export function Itinerary({selected, onSelect, initialFree = false}:{selected:number; onSelect:(number:number)=>void; initialFree?:boolean}) {
+  const {events, addEvent, online} = useTrip();
+  const day = dayByNumber(selected);
+  const [chapter, setChapter] = useState(0);
+  const [freeOnly, setFreeOnly] = useState(initialFree);
+  const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState<Place | 'new' | null>(null);
+  const [name, setName] = useState(''); const [note, setNote] = useState('');
+  const lookupVersion=useRef(0), currentName=useRef(name); currentName.current=name;
+  useEffect(()=>()=>{lookupVersion.current++;},[]);
+  const [lookup, setLookup] = useState(''); const [looking, setLooking] = useState(false);
+  const [enriched, setEnriched] = useState<Enriched|null>(null); const [freeNew, setFreeNew] = useState(false);
+  const [nearbyOpen, setNearbyOpen] = useState(false); const [nearby, setNearby] = useState<Nearby[]>([]); const [nearbyStatus, setNearbyStatus] = useState('');
+  const [weather, setWeather] = useState<{temperature?:number;uv?:number;code?:number;observedAt?:string}|null>(null); const [weatherError, setWeatherError] = useState(false);
+  const allPlaces = useMemo(() => placesForDay(day, events), [day, events]);
+  const visiblePlaces = allPlaces.filter(place => !freeOnly || place.free);
+  const visibleDays = days.filter(item => {
+    const places=placesForDay(item,events);
+    return (chapter === 0 || item.chapter === chapter) && (!query || `${item.title} ${item.location} ${places.map(place=>place.name).join(' ')}`.toLowerCase().includes(query.toLowerCase())) && (!freeOnly || places.some(place=>place.free));
+  });
+  useEffect(() => {
+    let active = true;
+    setWeather(null); setWeatherError(false);
+    if (!online) { setWeatherError(true); return; }
+    fetch(`/api/weather?lat=${day.coordinates[0]}&lon=${day.coordinates[1]}`).then(response => {if (!response.ok) throw new Error(); return response.json();}).then(data => {if(active) setWeather(data);}).catch(()=>{if(active)setWeatherError(true);});
+    return () => {active=false;};
+  }, [day, online]);
+  const openEditor = (place:Place|'new') => {lookupVersion.current++; setLooking(false); setName(place === 'new' ? '' : place.name); setNote(place === 'new' ? '' : place.note); setLookup(''); setEnriched(null); setFreeNew(false); setEditing(place);};
+  const saveEdit = () => {
+    if (!name.trim()) return;
+    if (editing === 'new') {
+      const data:Record<string,string|number|boolean>={day:day.number,name:name.trim().slice(0,100),note:note.trim().slice(0,500) || 'Family-added stop.',free:freeNew};
+      if (enriched && typeof enriched.latitude==='number' && typeof enriched.longitude==='number' && Number.isFinite(enriched.latitude) && Number.isFinite(enriched.longitude) && Math.abs(enriched.latitude)<=90 && Math.abs(enriched.longitude)<=180) { data.lat=enriched.latitude; data.lon=enriched.longitude; }
+      if (enriched?.photo) { data.photo=enriched.photo.url; data.photoSource=enriched.photo.source; data.photoCredit=enriched.photo.credit; data.photoLicense=enriched.photo.license; }
+      addEvent('place',data);
+    }
+    else if (editing) addEvent('note',{day:day.number,target:editing.name,note:note.trim().slice(0,500)});
+    setEditing(null);
+  };
+  const enrich = async () => {
+    if (name.trim().length < 2) {setLookup('Enter a place name first.'); return;}
+    const requested=name.trim(), version=++lookupVersion.current;
+    setLooking(true); setLookup('');
+    try {
+      const response = await fetch(`/api/enrich-place?q=${encodeURIComponent(requested)}`);
+      const result = await response.json();
+      if (version!==lookupVersion.current || currentName.current.trim()!==requested) return;
+      if (!response.ok) throw new Error(result.error || 'Could not look up this place.');
+      if (result.description) setNote(String(result.description).slice(0,500));
+      const p=result.photo;
+      const photo:RemotePhoto|null = p && typeof p.url==='string' && p.url.startsWith('https://upload.wikimedia.org/') && p.url.length<=1000 && typeof p.source==='string' && (p.source.startsWith('https://commons.wikimedia.org/wiki/File:') || p.source.startsWith('https://en.wikipedia.org/wiki/File:')) && p.source.length<=1000 && typeof p.credit==='string' && p.credit.length<=300 && !!p.credit.trim() && typeof p.license==='string' && p.license.length<=100 && !!p.license.trim() ? p : null;
+      setEnriched({latitude:result.latitude,longitude:result.longitude,photo});
+      setLookup(`Found ${result.name}. Check the details before saving. Place and photo results can be approximate. A photo needs a connection the first time.`);
+    } catch (error) {if(version===lookupVersion.current)setLookup(error instanceof Error ? error.message : 'Place lookup unavailable.');} finally {if(version===lookupVersion.current)setLooking(false);}
+  };
+  const findNearby = async () => {
+    setNearbyOpen(true); setNearby([]); setNearbyStatus('Looking for nearby places…');
+    try {
+      const response = await fetch(`/api/nearby?lat=${day.coordinates[0]}&lon=${day.coordinates[1]}`); const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not load nearby places.');
+      setNearby(data.places); setNearbyStatus(data.places.length ? '' : 'No named places found nearby.');
+    } catch (error) {setNearbyStatus(error instanceof Error ? error.message : 'Nearby search unavailable.');}
+  };
+  return <div className="content-wrap inner-page itinerary-page">
+    <div className="page-heading"><div><Label>THE WHOLE ADVENTURE <span className="label-dash">—</span> 14 DEC ’26 TO 05 JAN ’27</Label><h1>Day by <em>day.</em></h1><p>Twenty-three days, a thousand little moments. Here’s the plan.</p></div><button className="btn btn-outline" onClick={()=>downloadTripPDF(events)}><Download size={16}/> Master trip PDF</button></div>
+    <div className="chapter-picker" aria-label="Filter by chapter">
+      <button className={chapter===0?'selected':''} onClick={()=>setChapter(0)}>All days <span>23</span></button>
+      {chapters.map(c=><button key={c.id} className={chapter===c.id?'selected':''} onClick={()=>setChapter(c.id)}>{c.title}</button>)}
+    </div>
+    <div className="itinerary-layout">
+      <aside className="day-index">
+        <div className="index-tools"><div className="search-box"><Search size={15}/><input aria-label="Search itinerary" placeholder="Find a day or place" value={query} onChange={event=>setQuery(event.target.value)}/>{query && <button onClick={()=>setQuery('')} aria-label="Clear search"><X size={14}/></button>}</div><button className={`filter-button ${freeOnly?'active':''}`} title="Show free stops only" aria-pressed={freeOnly} onClick={()=>setFreeOnly(!freeOnly)}><SlidersHorizontal size={16}/></button></div>
+        {freeOnly && <div className="filter-caption"><Check size={13}/> Free stops only <button onClick={()=>setFreeOnly(false)}>Clear</button></div>}
+        <div className="day-list">{visibleDays.map(item=><button key={item.number} className={`day-index-item ${selected===item.number?'active':''}`} onClick={()=>onSelect(item.number)}><span className="index-number">{String(item.number).padStart(2,'0')}</span><span className="index-copy"><strong>{item.title}</strong><small>{formatShortDate(item.date)} · {item.location.split(' → ')[0]}</small></span><ArrowUpRight size={15}/></button>)}{!visibleDays.length && <p className="empty-state">No days match. Try another search or filter.</p>}</div>
+      </aside>
+      <div className="day-detail">
+        <div className="day-photo"><Photo name={day.image} alt={dayPhoto(day).alt} loading="eager"/><div className="day-photo-shade"/><div className="day-photo-content"><span>CHAPTER 0{day.chapter} <span className="tiny-separator">/</span> DAY {String(day.number).padStart(2,'0')}</span><h2>{day.title}</h2><p><MapPin size={15}/> {day.location}</p></div><span className="day-photo-date">{formatShortDate(day.date).toUpperCase()}</span><span className="day-photo-credit">{dayPhoto(day).caption}</span></div>
+        <div className="day-meta"><div><CalendarPlus size={15}/><span>{day.weekday}, {formatShortDate(day.date)} {day.date.slice(0,4)}</span></div><div><MapPin size={15}/><span>{day.state} · {day.state==='QLD'?'AEST':'AEDT'}</span></div><div><CloudSun size={15}/><span>{weather?.temperature !== undefined ? `${Math.round(weather.temperature)}°C now${weather.uv !== undefined ? ` · UV ${Math.round(weather.uv)}` : ''}` : weatherError ? 'Weather unavailable' : 'Checking weather'}</span></div></div>
+        <div className="day-main"><div className="day-intro"><div><Label>THE PLAN <span className="label-dash">—</span> {day.pace.toUpperCase()}</Label><h3>{day.intro}</h3><p>Photos identify the image shown; some stops use a regional or wildlife view. Calendar exports suggest a 12-hour alert; check your calendar settings. Hours and tickets can change.</p></div><button className="round-button" onClick={()=>downloadCalendar({...day,places:allPlaces})} title="Download calendar reminder" aria-label="Download calendar reminder"><CalendarPlus size={19}/></button></div>
+          {day.alert && <div className="alert-box"><span>!</span><div><strong>GOOD TO KNOW</strong><p>{day.alert}</p></div></div>}
+          <div className="stops-heading"><div><Label>ON TODAY’S LIST</Label><h4>{visiblePlaces.length} {visiblePlaces.length===1?'stop':'stops'} to explore</h4></div><button className="small-add" onClick={()=>openEditor('new')}><Plus size={15}/> Add a stop</button></div>
+          <div className="stops-list">{visiblePlaces.map((place,index)=><article className="stop-item" key={`${place.name}-${index}`}><div className="stop-marker"><span>{String(index+1).padStart(2,'0')}</span></div><div className="stop-copy"><div className="stop-title"><h5>{place.name}</h5>{place.free && <span className="free-badge">FREE</span>}</div><p>{place.note}</p><div className="stop-actions"><a href={mapsUrl(place.name,place.coordinates)} target="_blank" rel="noreferrer"><MapPin size={13}/> Maps <ExternalLink size={11}/></a><button onClick={()=>downloadPlacePDF(day,place)}><Download size={13}/> Place PDF</button><button onClick={()=>openEditor(place)}><Pencil size={12}/> Edit note</button></div>{place.photoSource&&<p className="attribution-line">Photo: <a href={place.photoSource} target="_blank" rel="noreferrer">{place.photoCredit} · {place.photoLicense}</a> / Wikimedia</p>}</div><StopPhoto day={day} place={place}/></article>)}{!visiblePlaces.length && <p className="empty-state">No free stops are marked for this day. Turn off the filter to see everything.</p>}</div>
+          <div className="day-actions"><button className="btn btn-outline" onClick={findNearby}><UtensilsCrossed size={16}/> Hungry right now?</button><button className="btn btn-ghost" onClick={()=>downloadCalendar({...day,places:allPlaces})}><CalendarPlus size={16}/> Calendar reminder</button></div>
+          <div className="day-pager"><button disabled={day.number===1} onClick={()=>onSelect(day.number-1)}><ArrowLeft size={16}/> Previous day</button><span>{String(day.number).padStart(2,'0')} / 23</span><button disabled={day.number===23} onClick={()=>onSelect(day.number+1)}>Next day <ArrowRight size={16}/></button></div>
+        </div>
+      </div>
+    </div>
+    {editing && <Dialog title={editing==='new'?'Add a little detour':'Edit this note'} subtitle="Saved on this phone first; share changes using offline QR or configured family sync." onClose={()=>setEditing(null)}><div className="form-stack"><label>Place name<input value={name} onChange={event=>{lookupVersion.current++;setLooking(false);setName(event.target.value);setEnriched(null);setLookup('');}} maxLength={100} disabled={editing!=='new'} placeholder="e.g. a favourite lookout"/></label>{editing==='new' && <button className="btn btn-outline align-start" onClick={enrich} disabled={looking || !online}><Search size={15}/>{looking?'Looking…':'Find place online'}</button>}{editing==='new'&&<p className="form-help">Online lookup sends the place name to OpenStreetMap and Wikipedia. Check the match before saving.</p>}{editing==='new'&&<label className="check-label"><input type="checkbox" checked={freeNew} onChange={event=>setFreeNew(event.target.checked)}/> Free to visit</label>}<label>Notes<textarea value={note} onChange={event=>setNote(event.target.value)} maxLength={500} rows={4} placeholder="Add a tip, time, or meeting point"/></label>{lookup && <p className="form-help">{lookup}</p>}{enriched?.photo&&<div className="enrich-preview"><img src={enriched.photo.url} alt="Place preview from Wikipedia"/><small>Image: <a href={enriched.photo.source} target="_blank" rel="noreferrer">{enriched.photo.credit} · {enriched.photo.license}</a> / Wikimedia. Verify the match.</small></div>}<button className="btn btn-primary" disabled={!name.trim()} onClick={saveEdit}><Check size={16}/> Save {editing==='new'?'stop':'note'}</button></div></Dialog>}
+    {nearbyOpen && <Dialog title="Hungry right now?" subtitle={`Around ${day.location}. Results need an internet connection.`} onClose={()=>setNearbyOpen(false)}><div className="nearby-list">{nearbyStatus && <p className="form-help">{nearbyStatus}</p>}{nearby.map(place=><div className="nearby-item" key={place.id}><div><strong>{place.name}</strong><p>{[place.type,place.address,...(place.dietary||[])].filter(Boolean).join(' · ')}</p></div><a href={mapsUrl(place.name,typeof place.lat==='number' && typeof place.lon==='number' ? [place.lat,place.lon] : undefined)} target="_blank" rel="noreferrer" aria-label={`Open ${place.name} in Google Maps`}><ArrowUpRight size={17}/></a></div>)}<p className="form-help">OpenStreetMap contributors. Verify dietary suitability, prices and hours directly.</p></div></Dialog>}
+  </div>;
+}
