@@ -23,7 +23,7 @@ An offline-first family guide for the Brisbane–Sydney road trip, **14 December
 
 ## Run locally
 
-Use Node.js 20 or 22 and npm:
+Use Node.js 22 and npm:
 
 ```sh
 npm ci
