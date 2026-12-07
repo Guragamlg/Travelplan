@@ -1,0 +1,68 @@
+import type { AgguToolCall } from './aggu-schema';
+import type { TripEvent } from './storage';
+import { allTripStops, type TripStop } from './trip-events';
+import { DAY_NOTE_TARGET, encodeStopChange, type StopChange, type StopPatch } from './trip-mutations';
+
+type Row={label:string;before?:string;after:string};
+export type ActionPlan={
+  kind:'place'|'stop-change'|'expense'|'day-note';
+  day:number; title:string; rows:Row[]; data:TripEvent['data'];
+  targetId?:string; expectedRevision?:string; core:boolean;
+};
+const display=(value:unknown)=>value===undefined||value===null||value===''?'Not set':String(value);
+const labels:Record<keyof StopPatch,string>={day:'Day',name:'Name',note:'Note',kind:'Category',time:'Time',address:'Address',lat:'Latitude',lon:'Longitude',estimatedCostAud:'Estimated cost (AUD)'};
+function currentValue(stop:TripStop,key:keyof StopPatch):string|number|null {
+  if(key==='lat')return stop.coordinates?.[0]??null;
+  if(key==='lon')return stop.coordinates?.[1]??null;
+  if(key==='estimatedCostAud')return stop.estimatedCostAud??null;
+  if(key==='time')return stop.time||'';
+  if(key==='address')return stop.address||'';
+  return stop[key];
+}
+function stopPlan(stop:TripStop,change:StopChange):ActionPlan {
+  let rows:Row[];
+  if(change.op==='delete'){
+    rows=[{label:'Stop',before:stop.name,after:'Removed from the plan'},{label:'Day',before:`Day ${stop.day}`,after:'—'}];
+  }else if(change.op==='update'){
+    rows=[];
+    for(const [field,value] of Object.entries(change.patch) as [keyof StopPatch,string|number|null][]) {
+      const before=currentValue(stop,field);
+      rows.push({label:labels[field],before:display(before),after:display(value)});
+    }
+  }else throw new Error('Unexpected action.');
+  return {kind:'stop-change',day:stop.day,title:change.op==='delete'?'Remove stop':change.patch.day!==undefined?'Move or update stop':'Update stop',rows,
+    data:encodeStopChange(stop.day,change),targetId:stop.id,expectedRevision:stop.revision,core:change.op==='delete'&&stop.core};
+}
+/** Construct a reviewable plan from a schema-checked call and the current projection.
+ * No side effect is performed here. */
+export function prepareAgguAction(call:AgguToolCall,events:TripEvent[]):ActionPlan{
+  if(call.name==='search_nearby_for_dad')throw new Error('Search is not an itinerary change.');
+  if(call.name==='add_itinerary_stop'){
+    const a=call.args;const data:TripEvent['data']={day:a.dayNumber,name:a.title,note:a.notes||'Family-added stop.',free:false,category:a.category||'sight'};
+    if(a.time)data.time=a.time;if(a.address)data.address=a.address;if(a.coordinates){data.lat=a.coordinates.lat;data.lon=a.coordinates.lon;}if(a.estimatedCostAud!==undefined)data.estimatedCostAud=a.estimatedCostAud;
+    const rows:Row[]=[{label:'Day',after:`Day ${a.dayNumber}`},{label:'Stop',after:a.title},{label:'Category',after:a.category||'sight'}];
+    if(a.time)rows.push({label:'Time',after:a.time});if(a.notes)rows.push({label:'Note',after:a.notes});if(a.address)rows.push({label:'Address',after:a.address});
+    if(a.coordinates)rows.push({label:'Map pin',after:`${a.coordinates.lat.toFixed(5)}, ${a.coordinates.lon.toFixed(5)}`});
+    if(a.estimatedCostAud!==undefined)rows.push({label:'Estimated cost',after:`A$${a.estimatedCostAud.toFixed(2)}`});
+    return {kind:'place',day:a.dayNumber,title:'Add a stop',rows,data,core:false};
+  }
+  if(call.name==='add_expense_or_note'){
+    const a=call.args;
+    if(a.amountAud!==undefined){
+      const amount=Math.round(a.amountAud*100)/100,category=a.category||'Other';
+      return {kind:'expense',day:a.dayNumber,title:'Add an expense',rows:[{label:'Description',after:a.title},{label:'Amount',after:`A$${amount.toFixed(2)}`},{label:'Category',after:category},{label:'Day',after:`Day ${a.dayNumber}`}],data:{description:a.title,amount,category,day:a.dayNumber},core:false};
+    }
+    return {kind:'day-note',day:a.dayNumber,title:'Add a shared day note',rows:[{label:'Day',after:`Day ${a.dayNumber}`},{label:'Note',after:a.title}],data:{day:a.dayNumber,target:DAY_NOTE_TARGET,note:a.title},core:false};
+  }
+  const stop=allTripStops(events).find(item=>item.id===call.args.stopId);
+  if(!stop||stop.deleted)throw new Error('That stop is no longer on the plan. Ask again with its current name and day.');
+  if(call.name==='remove_itinerary_stop')return stopPlan(stop,{op:'delete',id:stop.id});
+  if(call.name==='move_stop_to_day'){
+    if(stop.day===call.args.targetDayNumber)throw new Error('That stop is already on this day.');
+    return stopPlan(stop,{op:'update',id:stop.id,patch:{day:call.args.targetDayNumber}});
+  }
+  const patch={...call.args.updates};
+  // An address change must not leave a stale pin representing the previous place.
+  if(patch.address!==undefined&&patch.lat===undefined&&stop.coordinates){patch.lat=null;patch.lon=null;}
+  return stopPlan(stop,{op:'update',id:stop.id,patch});
+}

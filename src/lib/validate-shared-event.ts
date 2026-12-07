@@ -1,8 +1,9 @@
 import { validEvent, type EventKind, type TripEvent } from './storage';
+import { categorySchema, ENTRY_CHANGE_TARGET, parseEntryChange, parseStopChange, STOP_CHANGE_TARGET, STOP_NOTE_PREFIX } from './trip-mutations';
 
 const fields:Record<EventKind,string[]>={
-  ping:['message','sender'], place:['day','name','note','free','lat','lon','photo','photoSource','photoCredit','photoLicense'],
-  expense:['description','amount','category'], member:['memberId','name','role','status'],
+  ping:['message','sender'], place:['day','name','note','free','lat','lon','photo','photoSource','photoCredit','photoLicense','category','time','address','estimatedCostAud'],
+  expense:['description','amount','category','day'], member:['memberId','name','role','status'],
   note:['day','target','note'], checklist:['list','item','done'],
 };
 function safeUrl(value:unknown,hosts:string[],filePage=false){
@@ -19,7 +20,15 @@ export function safeSharedEvent(value:unknown):value is TripEvent{
   const optionalText=(key:string,max:number)=>data[key]===undefined||(typeof data[key]==='string'&&data[key].length<=max);
   if(value.kind==='ping'&&!optionalText('sender',60))return false;
   if(value.kind==='member'&&!optionalText('status',60))return false;
+  if(value.kind==='note'&&data.target===STOP_CHANGE_TARGET&&!parseStopChange(value))return false;
+  if(value.kind==='note'&&data.target===ENTRY_CHANGE_TARGET&&!parseEntryChange(value))return false;
+  if(value.kind==='note'&&typeof data.target==='string'&&data.target.startsWith(STOP_NOTE_PREFIX)&&!/^[A-Za-z0-9_-]{5,100}$/.test(data.target.slice(STOP_NOTE_PREFIX.length)))return false;
+  if(value.kind==='expense'&&data.day!==undefined&&(!Number.isInteger(data.day)||Number(data.day)<1||Number(data.day)>23))return false;
   if(value.kind==='place'){
+    if(data.category!==undefined&&!categorySchema.safeParse(data.category).success)return false;
+    if(data.time!==undefined&&(typeof data.time!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(data.time)))return false;
+    if(!optionalText('address',150))return false;
+    if(data.estimatedCostAud!==undefined&&(typeof data.estimatedCostAud!=='number'||data.estimatedCostAud<0||data.estimatedCostAud>10000000))return false;
     if(data.lat!==undefined&&(typeof data.lat!=='number'||data.lat < -90||data.lat > 90))return false;
     if(data.lon!==undefined&&(typeof data.lon!=='number'||data.lon < -180||data.lon > 180))return false;
     const photoKeys=['photo','photoSource','photoCredit','photoLicense'];

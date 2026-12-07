@@ -1,5 +1,5 @@
 export type PlaceKind = 'nature' | 'sight' | 'food' | 'activity' | 'logistics';
-export type Place = { name: string; note: string; kind: PlaceKind; free?: boolean; coordinates?: [number, number]; photoUrl?: string; photoSource?: string; photoCredit?: string; photoLicense?: string };
+export type Place = { name: string; note: string; kind: PlaceKind; free?: boolean; coordinates?: [number, number]; time?: string; address?: string; estimatedCostAud?: number; photoUrl?: string; photoSource?: string; photoCredit?: string; photoLicense?: string };
 export type Day = {
   number: number; date: string; weekday: string; title: string; location: string;
   chapter: number; state: 'QLD' | 'NSW'; image: string; intro: string;

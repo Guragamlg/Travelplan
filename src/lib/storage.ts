@@ -188,6 +188,12 @@ export async function cacheItinerary(content: unknown) {
   } catch { /* The bundled itinerary is still available through the service worker. */ }
 }
 
-export function makeEvent(kind: EventKind, data: TripEvent['data']): TripEvent {
-  return { id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`, kind, createdAt: new Date().toISOString(), data };
+let lastCreatedAt = 0;
+export function makeEvent(kind: EventKind, data: TripEvent['data'], after = 0): TripEvent {
+  // A locally observed edit must sort after its parent even when another device's
+  // clock is ahead. This is not a claim that offline clocks can totally order concurrency.
+  const local = Math.max(Date.now(), lastCreatedAt + 1); lastCreatedAt = local;
+  const stamp = Math.max(local, Number.isFinite(after) ? after + 1 : 0);
+  if (stamp > 8640000000000000) throw new Error('A device clock is too far ahead to save this change.');
+  return { id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${local}-${Math.random().toString(36).slice(2)}`, kind, createdAt: new Date(stamp).toISOString(), data };
 }

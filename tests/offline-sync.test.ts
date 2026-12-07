@@ -12,16 +12,21 @@ test('every normal QR page round-trips and covers a long history without duplica
   const batch=encodeOfflineBatches([...source,source[0]]);
   assert.equal(batch.total,150);assert.ok(batch.pages.length>1);
   const collected:TripEvent[]=[];
-  for(const page of batch.pages){assert.ok(page.code.length<=550);assert.equal(parseOfflinePart(page.code),null);collected.push(...decodeOfflineUpdate(page.code));}
+  for(const page of batch.pages){assert.ok(page.code.length<=450);assert.equal(parseOfflinePart(page.code),null);collected.push(...decodeOfflineUpdate(page.code));}
   assert.deepEqual(mergeEvents([],collected),mergeEvents([],source));
 });
 
 test('large individual updates are split and can be reassembled in order',()=>{
   const extra=randomText(980), source:TripEvent={id:'large-event',kind:'place',createdAt:'2026-12-01T00:00:00Z',data:{day:2,name:'A detour',note:randomText(500),extra,extra2:randomText(979)}};
   const batch=encodeOfflineBatches([source]);
-  assert.ok(batch.pages.length>1);assert.ok(batch.pages.every(page=>page.code.length<=550));
+  assert.ok(batch.pages.length>1);assert.ok(batch.pages.every(page=>page.code.length<=450));
   const parts=batch.pages.map(page=>parseOfflinePart(page.code) as OfflinePart);
   assert.deepEqual(joinOfflineParts(parts),[source]);
+  // Pages produced by the older 430-character chunk size must still import.
+  const code=parts.map(part=>part.chunk).join(''),legacyCount=Math.ceil(code.length/430);
+  const legacy=Array.from({length:legacyCount},(_,index)=>`LONGWAYP1:${parts[0].group}:${index+1}:${legacyCount}:${code.slice(index*430,(index+1)*430)}`);
+  assert.ok(legacy.some(page=>page.length>450));
+  assert.deepEqual(joinOfflineParts(legacy.map(page=>parseOfflinePart(page) as OfflinePart)),[source]);
   assert.throws(()=>joinOfflineParts(parts.slice(1)),/missing/);
   const mixed=parts.map((part,i)=>i===1?{...part,chunk:part.chunk.slice(0,-1)+'A'}:part);
   assert.throws(()=>joinOfflineParts(mixed),/belong together/);

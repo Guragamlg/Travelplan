@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ArrowLeftRight, ArrowUpRight, Calculator, Check, Coffee, CreditCard, Plus, ReceiptText, TrainFront, Wallet } from 'lucide-react';
 import { aedToAud, audToAed } from '@/lib/currency';
 import { useTrip } from './TripContext';
+import { visibleExpenses } from '@/lib/trip-events';
 import { useProfile } from './ProfileContext';
 import { useCurrency } from './CurrencyContext';
 import { Dialog, Label } from './ui';
@@ -11,7 +12,7 @@ export function Budget({onFree}:{onFree:()=>void}) {
   const {events,addEvent}=useTrip(); const {preferences,updatePreferences}=useProfile();const {fx,status,pair}=useCurrency();
   const [dialog,setDialog]=useState(false);const [description,setDescription]=useState('');const [amount,setAmount]=useState('');const [category,setCategory]=useState('Food');
   const [convert,setConvert]=useState('100');const [direction,setDirection]=useState<'AUD'|'AED'>('AUD');
-  const expenses=events.filter(item=>item.kind==='expense').slice().reverse();const total=expenses.reduce((sum,item)=>sum+Number(item.data.amount||0),0);
+  const expenses=visibleExpenses(events).reverse();const total=expenses.reduce((sum,item)=>sum+Number(item.data.amount||0),0);
   const save=()=>{const n=Math.round(Number(amount)*100)/100;if(!description.trim()||!Number.isFinite(n)||n<0.01||n>10000000)return;addEvent('expense',{description:description.trim().slice(0,100),amount:n,category});setDescription('');setAmount('');setDialog(false);};
   const converted=Number.isFinite(Number(convert))?(direction==='AUD'?audToAed(Number(convert),fx.rate,preferences.cardMarkup):aedToAud(Number(convert),fx.rate,preferences.cardMarkup)).toFixed(2):'—';
   return <div className="content-wrap inner-page budget-page"><div className="page-heading"><div><Label>MORE MEMORIES, LESS SPENDING</Label><h1>Make it go <em>further.</em></h1><p>A little planning leaves more room for the good stuff.</p></div><button className="btn btn-outline" onClick={()=>setDialog(true)}><Plus size={16}/> Add expense</button></div>

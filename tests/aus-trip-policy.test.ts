@@ -4,6 +4,8 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {days} from '../src/lib/trip';
+import {encodeStopChange} from '../src/lib/trip-mutations';
+import {safeSharedEvent} from '../src/lib/validate-shared-event';
 
 test('a single capability-key room is isolated and cannot be used to create arbitrary rooms',async()=>{
   const db=await PGlite.create();
@@ -48,6 +50,14 @@ test('a single capability-key room is isolated and cannot be used to create arbi
     await header(keyA);
     assert.equal((await db.query("select * from public.aus_trip_itinerary where payload->>'kind'='base_day'")).rows.length,23);
     await assert.rejects(db.query('insert into public.aus_trip_itinerary(room_id,id,payload) values($1,$2,$3::jsonb)',[hash(keyA),'longway-day-24-v1',JSON.stringify({id:'longway-day-24-v1',kind:'base_day',day:{number:24}})]));
+    const place={id:'trip-place-test',kind:'place',createdAt:'2026-12-01T00:00:00.000Z',data:{day:3,name:'Test lookout',note:'Bring water',free:false,category:'nature',time:'09:30',lat:-27.5,lon:153.1}};
+    const change={id:'trip-change-test',kind:'note',createdAt:'2026-12-01T00:00:01.000Z',data:encodeStopChange(3,{op:'update',id:place.id,patch:{day:4}})};
+    const undo={id:'trip-undo-test',kind:'note',createdAt:'2026-12-01T00:00:02.000Z',data:encodeStopChange(3,{op:'undo',id:place.id,of:change.id})};
+    const expense={id:'trip-expense-test',kind:'expense',createdAt:'2026-12-01T00:00:03.000Z',data:{description:'Parking',amount:12.5,category:'Transport',day:4}};
+    for(const event of [place,change,undo,expense])assert.ok(safeSharedEvent(event));
+    for(const event of [place,change,undo])await db.query('insert into public.aus_trip_itinerary(room_id,id,payload) values($1,$2,$3::jsonb)',[hash(keyA),event.id,JSON.stringify(event)]);
+    await db.query('insert into public.aus_trip_expenses(room_id,id,payload) values($1,$2,$3::jsonb)',[hash(keyA),expense.id,JSON.stringify(expense)]);
+    assert.equal((await db.query("select id from public.aus_trip_itinerary where id like 'trip-%-test'")).rows.length,3);
     await db.query('insert into public.aus_trip_messages(room_id,id,payload) values($1,$2,$3::jsonb)',[hash(keyA),'first-event',payload('first-event')]);
     assert.equal((await db.query('select * from public.aus_trip_messages')).rows.length,1);
     await assert.rejects(db.query('insert into public.aus_trip_messages(room_id,id,payload) values($1,$2,$3::jsonb)',[hash(keyB),'wrong-room',payload('wrong-room')]));
@@ -58,6 +68,8 @@ test('a single capability-key room is isolated and cannot be used to create arbi
     await db.query('insert into public.aus_trip_push_subscriptions(room_id,id,payload) values($1,$2,$3::jsonb)',[hash(keyA),hash('endpoint'),'{"endpoint":"test"}']);
     await header(keyB);
     assert.equal((await db.query('select * from public.aus_trip_messages')).rows.length,0);
+    assert.equal((await db.query("select id from public.aus_trip_itinerary where id like 'trip-%-test'")).rows.length,0);
+    assert.equal((await db.query('select * from public.aus_trip_expenses')).rows.length,0);
     assert.equal((await db.query('select * from public.aus_trip_push_subscriptions')).rows.length,0);
     assert.equal((await db.query('delete from public.aus_trip_push_subscriptions returning id')).rows.length,0);
     // A second marker and a free-standing event in another room both fail.

@@ -2,10 +2,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { days } from '@/lib/trip';
 import { cacheItinerary, loadEvents, makeEvent, mergeEvents, saveEvents, validEvent, type EventKind, type TripEvent } from '@/lib/storage';
+import { assertStopRevision } from '@/lib/trip-events';
 import { prepareOffline } from '@/lib/pwa';
 
+type ExpectedStop = {id:string;revision:string;allowDeleted?:boolean};
 type TripContextType = {
-  events: TripEvent[]; addEvent: (kind: EventKind, data: TripEvent['data']) => TripEvent;
+  events: TripEvent[]; addEvent: (kind: EventKind, data: TripEvent['data'], afterEventId?:string, expectedStop?:ExpectedStop) => TripEvent;
   importEvents: (incoming: TripEvent[]) => number; online: boolean; offlineReady: boolean;
   storageReady: boolean; storageHealthy: boolean; refreshOffline: () => Promise<void>;
 };
@@ -48,8 +50,12 @@ export function TripProvider({ children }: {children: React.ReactNode}) {
     if (document.readyState === 'complete') start(); else window.addEventListener('load', start, {once:true});
     return () => { mounted = false; window.removeEventListener('online', update); window.removeEventListener('offline', update); window.removeEventListener('load', start); };
   }, [refreshOffline]);
-  const addEvent = useCallback((kind: EventKind, data: TripEvent['data']) => {
-    const event = makeEvent(kind, data);
+  const addEvent = useCallback((kind: EventKind, data: TripEvent['data'], afterEventId?:string, expectedStop?:ExpectedStop) => {
+    // Use the synchronous ref, not a possibly stale render closure, for local
+    // compare-and-append. Offline devices still reconcile by timestamp/ID.
+    if(expectedStop) assertStopRevision(eventsRef.current,expectedStop.id,expectedStop.revision,expectedStop.allowDeleted);
+    const parent=afterEventId?eventsRef.current.find(item=>item.id===afterEventId):undefined;
+    const event = makeEvent(kind, data, parent?Date.parse(parent.createdAt):0);
     if (!validEvent(event)) throw new Error('The update contains invalid data.');
     const next = mergeEvents(eventsRef.current, [event]);
     eventsRef.current = next; setEvents(next); persist([event]);

@@ -5,6 +5,7 @@ import {createRequire} from 'node:module';
 import {chromium} from 'playwright-core';
 
 const require=createRequire(import.meta.url);
+const React=require('react'),{renderToStaticMarkup}=require('react-dom/server'),{QRCodeSVG}=require('qrcode.react');
 const base=process.env.BASE_URL || 'http://127.0.0.1:3000';
 const executablePath=process.env.CHROMIUM_PATH;
 if(!executablePath) throw new Error('Set CHROMIUM_PATH to an installed Chromium executable.');
@@ -72,6 +73,18 @@ async function importCodes(page,codes){
 }
 
 try {
+  // Exercise dense, maximum-length QR payloads at the app's actual 224px SVG
+  // size. Some larger symbols fail in the same jsQR decoder used by cameras.
+  const qrFixture=await browser.newPage();
+  await qrFixture.addScriptTag({content:await readFile(require.resolve('jsqr'),'utf8')});
+  for(let seed=1;seed<=5;seed++){
+    let value=seed,code='LONGWAY1:',alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-$';
+    while(code.length<450){value=(Math.imul(value,1664525)+1013904223)>>>0;code+=alphabet[value%alphabet.length];}
+    const svg=renderToStaticMarkup(React.createElement(QRCodeSVG,{value:code,size:224,level:'M',marginSize:4}));
+    await qrFixture.setContent(`<div class="qr-box">${svg}</div>`);
+    assert.equal(await decodeRenderedQR(qrFixture),code,'a maximum-size QR must decode at phone display size');
+  }
+  await qrFixture.close();
   const desktop=await browser.newContext({viewport:{width:1440,height:900}});await configure(desktop);
   const d=await newPage(desktop);
   assert.match(await d.title(),/The Long Way/);
@@ -90,7 +103,7 @@ try {
   assert.deepEqual(await pa.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]),[390,390]);
   await waitSaved(pa);await closeDialog(pa);await waitSaved(pb);await closeDialog(pb);
   const cache=await pa.evaluate(async()=>({names:await caches.keys(),icon:!!(await caches.match('/icons/icon.svg'))}));
-  assert.ok(cache.names.includes('long-way-shell-v7'));assert.equal(cache.icon,true);
+  assert.ok(cache.names.includes('long-way-shell-v8'));assert.equal(cache.icon,true);
 
   // Preferences remain reachable on a phone and survive the local reload.
   await pa.getByRole('button',{name:'Settings: switch profile and preferences'}).click();
@@ -195,7 +208,7 @@ try {
   // Simulate a previously installed worker, then update it. Readiness must wait
   // for activation, and fetches must ignore unrelated/older caches.
   const upgrade=await browser.newContext(options);await configure(upgrade);
-  const oldWorker=(await readFile('public/sw.js','utf8')).replaceAll('long-way-shell-v7','long-way-shell-v3');
+  const oldWorker=(await readFile('public/sw.js','utf8')).replaceAll('long-way-shell-v8','long-way-shell-v3');
   await upgrade.route('**/sw.js',route=>route.fulfill({status:200,contentType:'application/javascript',body:oldWorker}));
   const up=await upgrade.newPage();up.on('pageerror',error=>errors.push(error.message));
   await up.goto(`${base}/manifest.webmanifest`);
@@ -210,7 +223,7 @@ try {
   await up.getByRole('button',{name:'Retry'}).click();
   await up.getByText('Guide saved offline').waitFor({timeout:45000});
   const upgraded=await up.evaluate(async()=>({keys:await caches.keys(),state:(await navigator.serviceWorker.getRegistration()).active.state}));
-  assert.equal(upgraded.state,'activated');assert.ok(upgraded.keys.includes('long-way-shell-v7'));assert.ok(!upgraded.keys.includes('long-way-shell-v3'));
+  assert.equal(upgraded.state,'activated');assert.ok(upgraded.keys.includes('long-way-shell-v8'));assert.ok(!upgraded.keys.includes('long-way-shell-v3'));
   await upgrade.setOffline(true);
   assert.match(await up.evaluate(async()=>(await fetch('/icons/icon.svg')).text()),/<svg/);
   await up.reload({waitUntil:'domcontentloaded'});await up.getByRole('heading',{name:/The long way/}).waitFor();

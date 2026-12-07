@@ -100,6 +100,41 @@ try{
   await pb.getByText('Offline family update',{exact:true}).waitFor({timeout:20000});await pb.waitForTimeout(500);
   assert.equal(notify.length,before,'imported updates do not generate new alerts');
 
+  // New assistant events remain local while offline, then reconcile across two
+  // phones. A move and its compensating undo must project on the other phone.
+  await a.setOffline(true);await pa.getByRole('button',{name:'Open Aggu’s AI'}).click();
+  await pa.getByLabel('Ask Aggu’s AI').fill('Add \"Cloud family lookout\" to day 3');await pa.getByRole('button',{name:'Send message'}).click();
+  await pa.getByRole('button',{name:'Apply change'}).click();await pa.getByText(/Add a stop saved on this device/).waitFor();
+  assert.equal([...events.values()].some(event=>event.data.name==='Cloud family lookout'),false);
+  await pa.getByRole('button',{name:'Close',exact:true}).click();await a.setOffline(false);await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await pa.waitForFunction(()=>JSON.parse(localStorage.getItem('long-way-push-outbox-v1')||'[]').length===0,null,{timeout:20000});
+  await pb.getByRole('button',{name:'Days',exact:true}).click();await pb.getByRole('button',{name:/Koalas, lookouts/}).click();await pb.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await pb.getByRole('heading',{name:'Cloud family lookout'}).waitFor({timeout:20000});
+  await pb.getByRole('button',{name:'Open Aggu’s AI'}).click();await pb.getByLabel('Ask Aggu’s AI').fill('Move \"Cloud family lookout\" to day 4');await pb.getByRole('button',{name:'Send message'}).click();await pb.getByRole('button',{name:'Apply change'}).click();
+  await pb.getByText(/Move or update stop saved on this device/).waitFor();
+  await pa.getByRole('button',{name:'Days',exact:true}).click();await pa.getByRole('button',{name:/Brisbane for fifty cents/}).click();await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await pa.getByRole('heading',{name:'Cloud family lookout'}).waitFor({timeout:20000});
+  await pb.getByRole('button',{name:'Undo move or update stop'}).click();await pb.getByText(/Move or update stop undone/).first().waitFor();
+  await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));await pa.getByRole('heading',{name:'Cloud family lookout'}).waitFor({state:'hidden',timeout:20000});
+  await pa.getByRole('button',{name:/Koalas, lookouts/}).click();await pa.getByRole('heading',{name:'Cloud family lookout'}).waitFor({timeout:20000});
+  await pb.getByRole('button',{name:'Close',exact:true}).click();
+
+  // A note editor opened before another phone's update must refuse to overwrite
+  // that newly observed revision, even outside the assistant review flow.
+  const stopA=pa.locator('.stop-item').filter({has:pa.getByRole('heading',{name:'Cloud family lookout'})});
+  const stopB=pb.locator('.stop-item').filter({has:pb.getByRole('heading',{name:'Cloud family lookout'})});
+  await stopA.getByRole('button',{name:'Edit note'}).click();await pa.getByLabel('Notes').fill('Stale local note');
+  await stopB.getByRole('button',{name:'Edit note'}).click();await pb.getByLabel('Notes').fill('Fresh family note');
+  const written=pb.waitForResponse(response=>{
+    if(!response.url().endsWith('/api/room')||response.request().method()!=='POST')return false;
+    const body=response.request().postDataJSON();return response.ok()&&body.action==='write'&&body.events?.some(event=>event.data.note==='Fresh family note');
+  },{timeout:20000});
+  await pb.getByRole('button',{name:'Save note'}).click();await written;
+  await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));await stopA.getByText('Fresh family note',{exact:true}).waitFor({timeout:20000});
+  await pa.getByRole('button',{name:'Save note'}).click();await pa.getByText(/This stop changed while you were editing/).waitFor();
+  assert.equal(await stopA.getByText('Fresh family note',{exact:true}).count(),1);
+  await pa.getByRole('button',{name:'Close',exact:true}).click();
+
   // Two tabs share an outbox; Web Locks avoid simultaneous duplicate sends.
   const second=await open(a,'Guragam');await ping(pa,'Two tabs, one alert');await second.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await pa.waitForFunction(()=>JSON.parse(localStorage.getItem('long-way-push-outbox-v1')||'[]').length===0,null,{timeout:20000});
@@ -107,8 +142,9 @@ try{
   assert.equal(notify.filter(id=>id===latest.id).length,1);
   assert.equal(events.size,new Set(events.keys()).size);await second.close();
   assert.ok(!JSON.stringify([...events.values()]).includes('PRIVATE CLOUD TEST ADDRESS'),'private address must not enter the family room');
+  await pb.getByRole('button',{name:'Family',exact:true}).click();
   await pb.getByLabel('Private home base address').waitFor();
   assert.equal(await pb.getByLabel('Private home base address').inputValue(),'');
   assert.deepEqual(errors,[]);
-  console.log('Mocked two-phone cloud test passed: private join, key-bound push replacement, offline queue, retry, no import echo and cross-tab deduplication.');
+  console.log('Mocked two-phone cloud test passed: private join, offline assistant updates, move/undo reconciliation, push retry, no import echo and cross-tab deduplication.');
 }finally{await a.close();await b.close();await browser.close();}
