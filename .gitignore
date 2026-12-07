@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+.env*
+!.env.example
+*.tsbuildinfo
+.DS_Store
+image-search/
+agent/
+.vercel/
+coverage/
+
+# Temporary test assets
+.arena/
