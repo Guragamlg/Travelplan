@@ -2,7 +2,7 @@
 import { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 
-export function Dialog({ title, subtitle, onClose, children, wide = false }: { title:string; subtitle?:string; onClose:()=>void; children:React.ReactNode; wide?:boolean }) {
+export function Dialog({ title, subtitle, onClose, children, wide = false, variant }: { title:string; subtitle?:string; onClose:()=>void; children:React.ReactNode; wide?:boolean; variant?:'aggu' }) {
   const panel = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -24,7 +24,7 @@ export function Dialog({ title, subtitle, onClose, children, wide = false }: { t
     window.addEventListener('keydown', key);
     return () => { document.body.style.overflow = oldOverflow; window.removeEventListener('keydown', key); previouslyFocused?.focus(); };
   }, []);
-  return <div className="dialog-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+  return <div className={`dialog-backdrop ${variant==='aggu'?'aggu-backdrop':''}`} onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
     <div className={`dialog-panel ${wide ? 'dialog-wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} ref={panel}>
       <div className="dialog-handle" />
       <div className="dialog-heading"><div><h2 id={titleId}>{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button className="icon-button close-button" onClick={onClose} aria-label="Close"><X size={19}/></button></div>

@@ -1,0 +1,70 @@
+'use client';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, ArrowUpRight, BookOpen, CarFront, Check, CloudSun, Compass, Download, Fuel, Heart, MapPin, MessageCircle, Navigation, NotebookPen, Radio, Route, ShieldCheck, Sparkles, UsersRound, UtensilsCrossed } from 'lucide-react';
+import { days } from '@/lib/trip';
+import { allTripStops, visibleExpenses } from '@/lib/trip-events';
+import { downloadTripPDF } from '@/lib/documents';
+import { useProfile } from './ProfileContext';
+import { useTrip } from './TripContext';
+import { useCloud } from './CloudContext';
+import { useCurrency } from './CurrencyContext';
+import { NearbyRadar } from './NearbyRadar';
+import { Label } from './ui';
+
+type Props={selectedDay:number;onDay:(day?:number)=>void;onRoute:()=>void;onGuide:()=>void;onSync:()=>void;onAI:()=>void;onFamily:()=>void;onBudget:()=>void};
+function PrivateNotes(){
+  const [text,setText]=useState(''),[status,setStatus]=useState('');
+  useEffect(()=>{try{setText(localStorage.getItem('long-way-private-notes-mom-v1')||'');}catch{setStatus('Local storage is unavailable.');}},[]);
+  const save=()=>{try{localStorage.setItem('long-way-private-notes-mom-v1',text);setStatus('Saved on this device only.');}catch{setStatus('Could not save here. Check storage permissions.');}};
+  return <article className="profile-widget private-notes"><div className="widget-top"><Label>JUST ON THIS DEVICE</Label><NotebookPen size={19}/></div><h3>Mom’s little notes.</h3><p>Keep personal reminders here; they won’t be uploaded to the family room or included in exports.</p><label className="sr-only" htmlFor="mom-private-notes">Mom’s device-only notes</label><textarea id="mom-private-notes" maxLength={4000} rows={4} value={text} onChange={event=>{setText(event.target.value);setStatus('');}} placeholder="Things to remember, ideas, little moments…"/><div className="private-note-actions"><button className="small-add" onClick={save}><Check size={14}/> Save on this device</button><span role="status">{status}</span></div><small>Device-only is not password protection; anyone using this browser can switch profiles and read these notes.</small></article>;
+}
+function HeatCheck({day}:{day:number}){
+  const [weather,setWeather]=useState<{temperature?:number;uv?:number;observedAt?:string;timezone?:string}|null>(null),[message,setMessage]=useState('');
+  const {online}=useTrip();const selected=days[day-1];
+  useEffect(()=>{
+    let active=true;setWeather(null);
+    if(!online){setMessage('Current conditions unavailable offline.');return;}
+    setMessage('Checking current conditions…');
+    fetch(`/api/weather?lat=${selected.coordinates[0]}&lon=${selected.coordinates[1]}`).then(response=>{if(!response.ok)throw new Error();return response.json();}).then(data=>{if(active){setWeather(data);setMessage('');}}).catch(()=>{if(active)setMessage('Current conditions are unavailable.');});
+    return()=>{active=false;};
+  },[online,selected]);
+  return <article className="profile-widget heat-widget"><div className="widget-top"><Label>THE SUMMER CHECK-IN</Label><CloudSun size={20}/></div><h3>A little sun sense.</h3><p>Current conditions near {selected.location}, not a forecast for the trip date.</p>{weather?<div className="heat-reading"><strong>{typeof weather.temperature==='number'?`${Math.round(weather.temperature)}°`:'—'}</strong><span>NOW<br/><b>UV today: {typeof weather.uv==='number'?weather.uv.toFixed(1):'unavailable'}</b></span></div>:<p className="widget-status" role="status">{message}</p>}<p>Water, shade, hats and SPF 50+ help in Australian summer. Check the UV and weather before heading out.</p><a className="widget-link" href="https://www.sunsmart.com.au/" target="_blank" rel="noreferrer">SUNSMART ADVICE <ArrowUpRight size={13}/></a><small>Weather: Open-Meteo{weather?.observedAt?` · observed ${weather.observedAt.replace('T',' ')} ${weather.timezone||''}`:''}.</small></article>;
+}
+function SharedSummary({stops,total,onDay,onBudget}:{stops:number;total:string;onDay:()=>void;onBudget:()=>void}){
+  return <div className="profile-summary" aria-label="Current shared trip summary"><div><span>THE PLAN RIGHT NOW</span><strong>{stops} stops</strong><button onClick={onDay}>Explore days <ArrowRight size={13}/></button></div><div><span>RECORDED SPENDING</span><strong>{total}</strong><button onClick={onBudget}>Open budget <ArrowRight size={13}/></button></div><div><span>MADE FOR</span><strong>23 days together</strong><small>Updated from shared trip events</small></div></div>;
+}
+export function ProfileDashboard({selectedDay,onDay,onRoute,onGuide,onSync,onAI,onFamily,onBudget}:Props){
+  const {activeProfileId,activeProfile}=useProfile(),{events,online,offlineReady}=useTrip(),cloud=useCloud(),{format}=useCurrency();
+  const stops=useMemo(()=>allTripStops(events).filter(stop=>!stop.deleted),[events]);
+  const expenses=useMemo(()=>visibleExpenses(events),[events]);const total=expenses.reduce((sum,event)=>sum+Number(event.data.amount),0);
+  const pickup=stops.find(stop=>stop.id==='base-3-0'),rentalReturn=stops.find(stop=>stop.id==='base-6-0'),arrival=stops.find(stop=>stop.id==='base-1-0');
+  const pings=events.filter(event=>event.kind==='ping').slice(-3).reverse();
+  const profile=activeProfileId||'family';
+  return <section className="profile-section" aria-labelledby="profile-heading">
+    <div className="profile-section-heading"><div><Label>YOUR LITTLE CORNER OF THE TRIP</Label><h2 id="profile-heading">Made for <em>{activeProfile?.name||'your family'}.</em></h2><p>A few useful things, right where you need them.</p></div><div className="profile-heading-mark"><Sparkles size={19}/></div></div>
+    <SharedSummary stops={stops.length} total={format(total)} onDay={()=>onDay(selectedDay)} onBudget={onBudget}/>
+    {profile==='dad'&&<div className="profile-grid dad-grid">
+      <article className="profile-widget radar-widget"><div className="widget-top"><Label>THE DRIVER’S RADAR</Label><Fuel size={20}/></div><h3>Fuel &amp; parking, <em>closer.</em></h3><p>Find nearby places, then check the important details before you go.</p><NearbyRadar day={selectedDay}/></article>
+      <article className="profile-widget rental-widget"><div className="widget-top"><Label>THE WHEELS · HERTZ BNEW01</Label><CarFront size={20}/></div><h3>Keys, please.</h3><div className="rental-timeline"><div><span>16 DEC</span><strong>08:30 pickup</strong><small>Wednesday · AEST</small></div><div><span>19 DEC</span><strong>10:00 return</strong><small>Saturday · AEST</small></div></div><p>Original booking plan: Hertz Ipswich Downtown, 501 Warwick Road, Yamanto. Plan to return before 11:00; branch and holiday hours must be confirmed directly.</p><p className="widget-status">Planner: pickup {pickup?`day ${pickup.day}`:'removed'} · return {rentalReturn?`day ${rentalReturn.day}`:'removed'}. Editing the planner does not change the reservation.</p><a className="widget-link" href="https://www.hertz.com/rentacar/location/nearby/BNEW01" target="_blank" rel="noreferrer">CHECK THE BRANCH <ArrowUpRight size={13}/></a><button className="widget-action" onClick={()=>onDay(3)}>Open pickup day <ArrowRight size={14}/></button></article>
+      <article className="profile-widget road-widget"><div className="widget-top"><Label>THE ROAD RULES</Label><ShieldCheck size={20}/></div><h3>Drive the long way, <em>safely.</em></h3><ul><li>NSW is one hour ahead of Queensland during this trip.</li><li>NSW double demerits apply 24 Dec 2026–3 Jan 2027 for specified offences.</li><li>Check child-seat rules, rest breaks and current road signs.</li></ul><a className="widget-link" href="https://www.transport.nsw.gov.au/roadsafety/topics-tips/demerit-points" target="_blank" rel="noreferrer">NSW ROAD SAFETY <ArrowUpRight size={13}/></a><button className="widget-action" onClick={onGuide}>Open field guide <ArrowRight size={14}/></button></article>
+    </div>}
+    {profile==='guragam'&&<div className="profile-grid planner-grid">
+      <article className="profile-widget planner-feature"><div className="widget-top"><Label>THE TRIP PLANNER</Label><Compass size={20}/></div><h3>The whole plan, <em>in your hands.</em></h3><p>{stops.length} current stops across 23 days. Changes are saved on this device first and shared when your family room is connected.</p><div className="widget-buttons"><button className="btn btn-primary" onClick={()=>onDay(selectedDay)}>Open day {selectedDay} <ArrowRight size={15}/></button><button className="btn btn-outline" onClick={onAI}><Sparkles size={15}/> Ask Aggu’s AI</button></div></article>
+      <article className="profile-widget"><div className="widget-top"><Label>READY FOR THE ROAD</Label><Route size={20}/></div><h3>Map &amp; offline.</h3><p>{offlineReady?'The guide is saved for offline use on this device.':'Offline guide not yet confirmed on this device.'} Detailed maps must be downloaded by region.</p><button className="widget-action" onClick={onRoute}>Manage offline maps <ArrowRight size={14}/></button><button className="widget-action" onClick={()=>downloadTripPDF(events)}><Download size={14}/> Export current trip PDF</button></article>
+      <article className="profile-widget"><div className="widget-top"><Label>KEEP EVERYONE IN STEP</Label><Radio size={20}/></div><h3>Family sync.</h3><p>{online?cloud.status:'Offline · updates remain queued'}.</p><p>One family room, local-first updates, and an offline QR backup when the internet disappears.</p><button className="widget-action" onClick={onSync}>Connection settings <ArrowRight size={14}/></button></article>
+    </div>}
+    {profile==='mom'&&<div className="profile-grid mom-grid">
+      <article className="profile-widget radar-widget"><div className="widget-top"><Label>GOOD FOOD, GOOD COMPANY</Label><UtensilsCrossed size={20}/></div><h3>Something <em>delicious.</em></h3><p>Look around a trip day or use your current location. Confirm halal or vegetarian suitability with the venue.</p><NearbyRadar day={selectedDay} allowed={['food']} initialType="food"/></article>
+      <HeatCheck day={selectedDay}/>
+      <article className="profile-widget souvenir-widget"><div className="widget-top"><Label>LITTLE THINGS TO BRING HOME</Label><Heart size={20}/></div><h3>Gifts with a story.</h3><p>Tim Tams, local honey, artwork or a small Aussie-made keepsake. Check baggage, customs and ingredient rules before buying.</p><div className="souvenir-links"><a href="https://www.coles.com.au/product/arnott's-tim-tam-chocolate-biscuits-original-200g-329607" target="_blank" rel="noreferrer">Tim Tams at Coles <ArrowUpRight size={13}/></a><a href="https://www.chemistwarehouse.com.au/buy/41820/lucas-papaw-ointment-25g" target="_blank" rel="noreferrer">Lucas’ Papaw Ointment <ArrowUpRight size={13}/></a></div><small>Prices and stock change by store; check before buying.</small></article>
+      <PrivateNotes/>
+    </div>}
+    {profile==='uncle'&&<div className="profile-grid uncle-grid">
+      <article className="profile-widget airport-widget"><div className="widget-top"><Label>THE WARM WELCOME</Label><MapPin size={20}/></div><h3>Airport pickup.</h3><div className="airport-time"><strong>5:30</strong><span>PM · MON 14 DEC<br/>BRISBANE AIRPORT</span></div><p>Original planned arrival in Brisbane; confirm the flight, terminal and meeting point with the family. Departure is on 5 January; confirm the flight time.</p><p className="widget-status">Arrival stop in the planner: {arrival?`day ${arrival.day}`:'removed'}. Changes here do not alter the flight.</p><button className="widget-action" onClick={()=>onDay(1)}>See arrival day <ArrowRight size={14}/></button><button className="widget-action" onClick={()=>onDay(23)}>See departure day <ArrowRight size={14}/></button></article>
+      <article className="profile-widget convoy-widget"><div className="widget-top"><Label>IN THE SAME CONVOY</Label><Navigation size={20}/></div><h3>Keep the crew close.</h3><p>Agree on the meeting point and rest stops before setting off. Don’t use a phone while driving.</p>{pings.length?<div className="convoy-pings">{pings.map(ping=><p key={ping.id}><MessageCircle size={13}/><span>{String(ping.data.message)}</span></p>)}</div>:<p className="widget-status">No family pings yet.</p>}<button className="widget-action" onClick={onFamily}>Open family updates <ArrowRight size={14}/></button></article>
+      <article className="profile-widget"><div className="widget-top"><Label>ALL TOGETHER NOW</Label><UsersRound size={20}/></div><h3>The group highlights.</h3><p>Gold Coast days, the Sydney chapter and the last family goodbye—find the moments we share.</p><button className="widget-action" onClick={()=>onDay(7)}>Gold Coast · day 7 <ArrowRight size={14}/></button><button className="widget-action" onClick={()=>onDay(12)}>Sydney · day 12 <ArrowRight size={14}/></button></article>
+    </div>}
+    {!['dad','guragam','mom','uncle'].includes(profile)&&<div className="profile-grid"><article className="profile-widget"><div className="widget-top"><Label>YOUR FAMILY FIELD GUIDE</Label><BookOpen size={20}/></div><h3>Come along for the ride.</h3><p>Explore the days, share a family update or ask Aggu’s AI for a little help.</p><div className="widget-buttons"><button className="btn btn-primary" onClick={()=>onDay(selectedDay)}>Explore the days <ArrowRight size={15}/></button><button className="btn btn-outline" onClick={onAI}>Ask Aggu’s AI</button></div></article></div>}
+    <p className="profile-disclaimer">This view follows the selected device profile. Profiles are labels, not accounts or access controls.</p>
+  </section>;
+}

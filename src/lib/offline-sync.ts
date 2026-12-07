@@ -2,11 +2,14 @@ import LZString from 'lz-string';
 import { mergeEvents, validEvent, type TripEvent } from './storage';
 const PREFIX = 'LONGWAY1:';
 const PART_PREFIX = 'LONGWAYP1:';
-// Smaller pages are easier to scan; unusually large individual updates are split across pages.
-const MAX_QR_LENGTH = 550;
-const PART_LENGTH = 430;
+// Keep generated pages sparse enough for the on-screen QR to scan at phone
+// sizes. Older app versions used larger pages, which remain valid to receive.
+const MAX_QR_LENGTH = 450;
+const PART_LENGTH = 380;
+const LEGACY_QR_LENGTH = 550;
+const LEGACY_PART_LENGTH = 430;
 const MAX_PARTS = 100;
-const MAX_CODE_LENGTH = PART_LENGTH * MAX_PARTS;
+const MAX_CODE_LENGTH = LEGACY_PART_LENGTH * MAX_PARTS;
 type QRPage = {code:string; count:number; part?:number; parts?:number};
 export type OfflinePart = {group:string; index:number; total:number; chunk:string};
 
@@ -41,11 +44,11 @@ export function encodeOfflineBatches(events: TripEvent[]): {pages:QRPage[]; tota
 }
 export function parseOfflinePart(code:string): OfflinePart | null {
   if (!code.startsWith(PART_PREFIX)) return null;
-  if (code.length > MAX_QR_LENGTH) throw new Error('This update page is too large.');
+  if (code.length > LEGACY_QR_LENGTH) throw new Error('This update page is too large.');
   const match=/^LONGWAYP1:([a-z0-9-]+):(\d{1,3}):(\d{1,3}):([A-Za-z0-9+\-$:]+)$/.exec(code);
   if(!match) throw new Error('This update page could not be read.');
   const index=Number(match[2]), total=Number(match[3]);
-  if(total<2 || total>MAX_PARTS || index<1 || index>total || match[4].length>PART_LENGTH) throw new Error('This update page has an invalid number.');
+  if(total<2 || total>MAX_PARTS || index<1 || index>total || match[4].length>LEGACY_PART_LENGTH) throw new Error('This update page has an invalid number.');
   return {group:match[1],index,total,chunk:match[4]};
 }
 export function joinOfflineParts(parts:OfflinePart[]): TripEvent[] {

@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, CalendarPlus, Camera, Check, ChevronDown, CircleDollarSign, CloudSun, Download, ExternalLink, MapPin, Pencil, Plus, Search, SlidersHorizontal, UtensilsCrossed, X } from 'lucide-react';
 import { chapters, dayByNumber, days, mapsUrl, type Day, type Place } from '@/lib/trip';
 import { downloadCalendar, downloadPlacePDF, downloadTripPDF } from '@/lib/documents';
-import { placesForDay } from '@/lib/trip-events';
+import { allTripStops, currentDayAlert, stopsForDay, visibleDayNotes, type TripStop } from '@/lib/trip-events';
+import { encodeStopNote } from '@/lib/trip-mutations';
 import { dayPhoto, placePhoto } from '@/lib/place-photos';
 import { useTrip } from './TripContext';
 import { Dialog, formatShortDate, Label, Photo } from './ui';
@@ -26,7 +27,7 @@ export function Itinerary({selected, onSelect, initialFree = false}:{selected:nu
   const [chapter, setChapter] = useState(0);
   const [freeOnly, setFreeOnly] = useState(initialFree);
   const [query, setQuery] = useState('');
-  const [editing, setEditing] = useState<Place | 'new' | null>(null);
+  const [editing, setEditing] = useState<TripStop | 'new' | null>(null);
   const [name, setName] = useState(''); const [note, setNote] = useState('');
   const lookupVersion=useRef(0), currentName=useRef(name); currentName.current=name;
   useEffect(()=>()=>{lookupVersion.current++;},[]);
@@ -35,10 +36,13 @@ export function Itinerary({selected, onSelect, initialFree = false}:{selected:nu
   const [copilot,setCopilot]=useState(false);
   const [nearbyOpen, setNearbyOpen] = useState(false); const [nearby, setNearby] = useState<Nearby[]>([]); const [nearbyStatus, setNearbyStatus] = useState('');
   const [weather, setWeather] = useState<{temperature?:number;uv?:number;code?:number;observedAt?:string}|null>(null); const [weatherError, setWeatherError] = useState(false);
-  const allPlaces = useMemo(() => placesForDay(day, events), [day, events]);
+  const projectedStops=useMemo(()=>allTripStops(events),[events]);
+  const allPlaces = useMemo(() => stopsForDay(projectedStops,day.number), [day.number, projectedStops]);
+  const sharedNotes=useMemo(()=>visibleDayNotes(events,day.number),[events,day.number]);
+  const dayAlert=currentDayAlert(day,allPlaces);
   const visiblePlaces = allPlaces.filter(place => !freeOnly || place.free);
   const visibleDays = days.filter(item => {
-    const places=placesForDay(item,events);
+    const places=stopsForDay(projectedStops,item.number);
     return (chapter === 0 || item.chapter === chapter) && (!query || `${item.title} ${item.location} ${places.map(place=>place.name).join(' ')}`.toLowerCase().includes(query.toLowerCase())) && (!freeOnly || places.some(place=>place.free));
   });
   useEffect(() => {
@@ -48,7 +52,7 @@ export function Itinerary({selected, onSelect, initialFree = false}:{selected:nu
     fetch(`/api/weather?lat=${day.coordinates[0]}&lon=${day.coordinates[1]}`).then(response => {if (!response.ok) throw new Error(); return response.json();}).then(data => {if(active) setWeather(data);}).catch(()=>{if(active)setWeatherError(true);});
     return () => {active=false;};
   }, [day, online]);
-  const openEditor = (place:Place|'new') => {lookupVersion.current++; setLooking(false); setName(place === 'new' ? '' : place.name); setNote(place === 'new' ? '' : place.note); setLookup(''); setEnriched(null); setFreeNew(false); setEditing(place);};
+  const openEditor = (place:TripStop|'new') => {lookupVersion.current++; setLooking(false); setName(place === 'new' ? '' : place.name); setNote(place === 'new' ? '' : place.note); setLookup(''); setEnriched(null); setFreeNew(false); setEditing(place);};
   const saveEdit = () => {
     if (!name.trim()) return;
     if (editing === 'new') {
@@ -57,7 +61,7 @@ export function Itinerary({selected, onSelect, initialFree = false}:{selected:nu
       if (enriched?.photo) { data.photo=enriched.photo.url; data.photoSource=enriched.photo.source; data.photoCredit=enriched.photo.credit; data.photoLicense=enriched.photo.license; }
       addEvent('place',data);
     }
-    else if (editing) addEvent('note',{day:day.number,target:editing.name,note:note.trim().slice(0,500)});
+    else if (editing) {try{addEvent('note',encodeStopNote(day.number,editing.id,note.trim()),editing.revision,{id:editing.id,revision:editing.revision});}catch(error){setLookup(error instanceof Error?error.message:'Could not save the note.');return;}}
     setEditing(null);
   };
   const enrich = async () => {
@@ -99,11 +103,12 @@ export function Itinerary({selected, onSelect, initialFree = false}:{selected:nu
       <div className="day-detail">
         <div className="day-photo"><Photo name={day.image} alt={dayPhoto(day).alt} loading="eager"/><div className="day-photo-shade"/><div className="day-photo-content"><span>CHAPTER 0{day.chapter} <span className="tiny-separator">/</span> DAY {String(day.number).padStart(2,'0')}</span><h2>{day.title}</h2><p><MapPin size={15}/> {day.location}</p></div><span className="day-photo-date">{formatShortDate(day.date).toUpperCase()}</span><span className="day-photo-credit">{dayPhoto(day).caption}</span></div>
         <div className="day-meta"><div><CalendarPlus size={15}/><span>{day.weekday}, {formatShortDate(day.date)} {day.date.slice(0,4)}</span></div><div><MapPin size={15}/><span>{day.state} · {day.state==='QLD'?'AEST':'AEDT'}</span></div><div><CloudSun size={15}/><span>{weather?.temperature !== undefined ? `${Math.round(weather.temperature)}°C now${weather.uv !== undefined ? ` · UV ${Math.round(weather.uv)}` : ''}` : weatherError ? 'Weather unavailable' : 'Checking weather'}</span></div></div>
-        <div className="day-main"><div className="day-intro"><div><Label>THE PLAN <span className="label-dash">—</span> {day.pace.toUpperCase()}</Label><h3>{day.intro}</h3><p>Photos identify the image shown; some stops use a regional or wildlife view. Calendar exports suggest a 12-hour alert; check your calendar settings. Hours and tickets can change.</p></div><button className="round-button" onClick={()=>downloadCalendar({...day,places:allPlaces})} title="Download calendar reminder" aria-label="Download calendar reminder"><CalendarPlus size={19}/></button></div>
-          {day.alert && <div className="alert-box"><span>!</span><div><strong>GOOD TO KNOW</strong><p>{day.alert}</p></div></div>}
+        <div className="day-main"><div className="day-intro"><div><Label>THE PLAN <span className="label-dash">—</span> {day.pace.toUpperCase()}</Label><h3>{day.intro}</h3><p>Photos identify the image shown; some stops use a regional or wildlife view. Calendar exports suggest a 12-hour alert; check your calendar settings. Hours and tickets can change.</p></div><button className="round-button" onClick={()=>downloadCalendar({...day,places:allPlaces},sharedNotes.map(item=>String(item.data.note)))} title="Download calendar reminder" aria-label="Download calendar reminder"><CalendarPlus size={19}/></button></div>
+          {dayAlert && <div className="alert-box"><span>!</span><div><strong>GOOD TO KNOW</strong><p>{dayAlert}</p></div></div>}
           <RentalChecklist day={day.number}/><div className="stops-heading"><div><Label>ON TODAY’S LIST</Label><h4>{visiblePlaces.length} {visiblePlaces.length===1?'stop':'stops'} to explore</h4></div><button className="small-add" onClick={()=>openEditor('new')}><Plus size={15}/> Add a stop</button></div>
-          <div className="stops-list">{visiblePlaces.map((place,index)=><article className="stop-item" key={`${place.name}-${index}`}><div className="stop-marker"><span>{String(index+1).padStart(2,'0')}</span></div><div className="stop-copy"><div className="stop-title"><h5>{place.name}</h5>{place.free && <span className="free-badge">FREE</span>}</div><p>{place.note}</p><small className="hours-unverified">Hours &amp; availability not checked · confirm before travel</small><div className="stop-actions"><a href={mapsUrl(place.name,place.coordinates)} target="_blank" rel="noreferrer"><MapPin size={13}/> Maps <ExternalLink size={11}/></a><button onClick={()=>downloadPlacePDF(day,place)}><Download size={13}/> Place PDF</button><button onClick={()=>openEditor(place)}><Pencil size={12}/> Edit note</button></div>{place.photoSource&&<p className="attribution-line">Photo: <a href={place.photoSource} target="_blank" rel="noreferrer">{place.photoCredit} · {place.photoLicense}</a> / Wikimedia</p>}</div><StopPhoto day={day} place={place}/></article>)}{!visiblePlaces.length && <p className="empty-state">No free stops are marked for this day. Turn off the filter to see everything.</p>}</div>
-          <div className="day-actions"><button className="btn btn-outline" onClick={()=>setCopilot(true)}><MapPin size={16}/> Co-pilot mode</button><button className="btn btn-outline" onClick={findNearby}><UtensilsCrossed size={16}/> Hungry right now?</button><button className="btn btn-ghost" onClick={()=>downloadCalendar({...day,places:allPlaces})}><CalendarPlus size={16}/> Calendar reminder</button></div>
+          <div className="stops-list">{visiblePlaces.map((place,index)=><article className="stop-item" key={place.id}><div className="stop-marker"><span>{String(index+1).padStart(2,'0')}</span></div><div className="stop-copy"><div className="stop-title"><h5>{place.time?`${place.time} · `:''}{place.name}</h5>{place.free && <span className="free-badge">FREE</span>}</div><p>{place.note}</p>{(place.address||place.estimatedCostAud!==undefined)&&<p className="stop-extra">{[place.address,place.estimatedCostAud!==undefined?`Est. A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' · ')}</p>}<small className="hours-unverified">Hours &amp; availability not checked · confirm before travel</small><div className="stop-actions"><a href={mapsUrl(place.name,place.coordinates)} target="_blank" rel="noreferrer"><MapPin size={13}/> Maps <ExternalLink size={11}/></a><button onClick={()=>downloadPlacePDF(day,place)}><Download size={13}/> Place PDF</button><button onClick={()=>openEditor(place)}><Pencil size={12}/> Edit note</button></div>{place.photoSource&&<p className="attribution-line">Photo: <a href={place.photoSource} target="_blank" rel="noreferrer">{place.photoCredit} · {place.photoLicense}</a> / Wikimedia</p>}</div><StopPhoto day={day} place={place}/></article>)}{!visiblePlaces.length && <p className="empty-state">{freeOnly?'No free stops are marked for this day. Turn off the filter to see everything.':'No stops are currently planned for this day.'}</p>}</div>
+          {sharedNotes.length>0&&<section className="shared-day-notes"><Label>NOTES FROM THE FAMILY</Label><h4>Worth remembering.</h4>{sharedNotes.map(item=><p key={item.id}>{String(item.data.note)}</p>)}</section>}
+          <div className="day-actions"><button className="btn btn-outline" onClick={()=>setCopilot(true)}><MapPin size={16}/> Co-pilot mode</button><button className="btn btn-outline" onClick={findNearby}><UtensilsCrossed size={16}/> Hungry right now?</button><button className="btn btn-ghost" onClick={()=>downloadCalendar({...day,places:allPlaces},sharedNotes.map(item=>String(item.data.note)))}><CalendarPlus size={16}/> Calendar reminder</button></div>
           <div className="day-pager"><button disabled={day.number===1} onClick={()=>onSelect(day.number-1)}><ArrowLeft size={16}/> Previous day</button><span>{String(day.number).padStart(2,'0')} / 23</span><button disabled={day.number===23} onClick={()=>onSelect(day.number+1)}>Next day <ArrowRight size={16}/></button></div>
         </div>
       </div>
