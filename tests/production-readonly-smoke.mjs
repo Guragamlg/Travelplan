@@ -8,7 +8,7 @@ const base='https://the-long-way-family-trip.vercel.app';
 const key=process.env.FAMILY_ROOM_KEY;
 if(!/^[a-f0-9]{64}$/.test(key||''))throw new Error('A valid FAMILY_ROOM_KEY is required.');
 const wrongKey=(key[0]==='0'?'1':'0')+key.slice(1);
-const sensitive=[key,wrongKey,process.env.TRIP_SERVER_SECRET,process.env.VAPID_PRIVATE_KEY,process.env.GEMINI_API_KEY,process.env.GROQ_API_KEY,process.env.XAI_API_KEY].filter(Boolean);
+const sensitive=[key,wrongKey,process.env.TRIP_SERVER_SECRET,process.env.VAPID_PRIVATE_KEY,process.env.SUPABASE_SERVICE_ROLE_KEY,process.env.GEMINI_API_KEY,process.env.GOOGLE_GENERATIVE_AI_API_KEY,process.env.GROQ_API_KEY,process.env.XAI_API_KEY].filter(Boolean);
 const timeout=()=>AbortSignal.timeout(35000);
 async function post(path,body,expected=200,headers={}){
   const response=await fetch(new URL(path,base),{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(body),signal:timeout()});
@@ -26,9 +26,16 @@ try{
   const context={profile:'dad',selectedDay:1,stops:[],history:[],override:false};
   const guard=await post('/api/aggu-ai',{...context,message:'Solve my algebra homework'});
   assert.equal(guard.provider,'guardrail');
-  const guide=await post('/api/aggu-ai',{...context,message:'Show day 1'},200,{'x-trip-room-key':key});
+  const guide=await post('/api/aggu-ai',{...context,message:'What is the date for day 1 of our trip?'},200,{'x-trip-room-key':key});
   assert.ok(guide.provider,'Assistant returned no provider or fallback');
-  console.log(guide.unavailable?'PASS: assistant guardrail and local fallback':'PASS: assistant guardrail and provider response');
+  const hosted=['Gemini','Groq','xAI'].includes(guide.provider)&&!guide.unavailable&&typeof guide.reply==='string'&&guide.reply.length>0;
+  if(process.env.TRIP_REQUIRE_HOSTED_AI==='1'&&!hosted){
+    const source=['Gemini','Groq','xAI'].includes(guide.diagnostic?.provider)?guide.diagnostic.provider:'unknown';
+    const codes=['credentials','quota','model_unavailable','request_rejected','temporarily_unavailable'];
+    const code=codes.includes(guide.diagnostic?.code)?guide.diagnostic.code:'unavailable';
+    throw new Error(`Hosted assistant unavailable (${source}: ${code})`);
+  }
+  console.log(hosted?`PASS: assistant guardrail and ${guide.provider} hosted response`:'PASS: assistant guardrail and local fallback');
 
   const radar=await fetch(new URL('/api/radar?lat=-27.47&lon=153.02&type=fuel',base),{signal:timeout()});
   if(radar.status===200){

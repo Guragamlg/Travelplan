@@ -7,7 +7,7 @@ import {days} from '../src/lib/trip';
 import {encodeStopChange} from '../src/lib/trip-mutations';
 import {safeSharedEvent} from '../src/lib/validate-shared-event';
 
-test('a single capability-key room is isolated and cannot be used to create arbitrary rooms',async()=>{
+test('administrator-provisioned rooms remain isolated and cannot be claimed by public roles',async()=>{
   const db=await PGlite.create();
   const keyA='a'.repeat(64),keyB='b'.repeat(64),serverKey='c'.repeat(64),marker='longway-room-marker-v1';
   const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
@@ -20,6 +20,8 @@ test('a single capability-key room is isolated and cannot be used to create arbi
       create publication supabase_realtime;`);
     const sql=await readFile('supabase/aus_trip_schema.sql','utf8');
     await db.exec(sql);
+    // Recreate the legacy singleton index, then exercise the explicit upgrade later.
+    await db.exec("create unique index aus_trip_single_room on public.aus_trip_itinerary ((true)) where id='longway-room-marker-v1'");
     // Failing rather than altering a pre-existing table protects unrelated projects.
     await assert.rejects(db.exec(sql));await db.exec('rollback');
     const published=(await db.query<{tablename:string}>("select tablename from pg_publication_tables where pubname='supabase_realtime'")).rows;
@@ -34,14 +36,16 @@ test('a single capability-key room is isolated and cannot be used to create arbi
     await header(keyA);
     // Events cannot be written to a room without its marker, even with a valid header.
     await assert.rejects(db.query('insert into public.aus_trip_messages(room_id,id,payload) values($1,$2,$3::jsonb)',[hash(keyA),'first-event',payload('first-event')]));
-    // Neither public role can claim an unprovisioned singleton, even with its own key.
+    // Neither public role can claim an unprovisioned room, even with its own key.
     await assert.rejects(db.query('insert into public.aus_trip_itinerary(room_id,id,payload) values($1,$2,$3::jsonb)',[hash(keyA),marker,payload(marker,'note')]));
     await db.exec('set role authenticated');await header(keyB);
     await assert.rejects(db.query('insert into public.aus_trip_itinerary(room_id,id,payload) values($1,$2,$3::jsonb)',[hash(keyB),marker,payload(marker,'note')]));
     // An administrator provisions only the key fingerprint; the secret never enters SQL.
     await db.exec('reset role');
     await db.query('insert into public.aus_trip_itinerary(room_id,id,payload) values($1,$2,$3::jsonb)',[hash(keyA),marker,payload(marker,'note')]);
-    await db.exec(await readFile('supabase/aus_trip_itinerary_seed.sql','utf8'));
+    const seed=await readFile('supabase/aus_trip_itinerary_seed.sql','utf8');
+    const seedRoom=(key:string)=>db.exec(seed.replace('REPLACE_WITH_FAMILY_KEY_SHA256',hash(key)));
+    await seedRoom(keyA);await seedRoom(keyA); // Reapplying the same seed is idempotent.
     const seeded=(await db.query<{day:unknown}>("select payload->'day' as day from public.aus_trip_itinerary where payload->>'kind'='base_day' order by id")).rows.map(row=>row.day);
     assert.deepEqual(seeded,days);
     await db.exec('set role anon');await header(keyA,'wrong');
@@ -72,11 +76,26 @@ test('a single capability-key room is isolated and cannot be used to create arbi
     assert.equal((await db.query('select * from public.aus_trip_expenses')).rows.length,0);
     assert.equal((await db.query('select * from public.aus_trip_push_subscriptions')).rows.length,0);
     assert.equal((await db.query('delete from public.aus_trip_push_subscriptions returning id')).rows.length,0);
-    // A second marker and a free-standing event in another room both fail.
+    // A public caller cannot create a marker or write an event into an unprovisioned room.
     await assert.rejects(db.query('insert into public.aus_trip_itinerary(room_id,id,payload) values($1,$2,$3::jsonb) on conflict (room_id,id) do nothing',[hash(keyB),marker,payload(marker,'note')]));
     await assert.rejects(db.query('insert into public.aus_trip_messages(room_id,id,payload) values($1,$2,$3::jsonb)',[hash(keyB),'second-event',payload('second-event')]));
+    await db.exec('reset role');
+    // An old installation prevents even an administrator from provisioning B.
+    await assert.rejects(db.query('insert into public.aus_trip_itinerary(room_id,id,payload) values($1,$2,$3::jsonb)',[hash(keyB),marker,payload(marker,'note')]));
+    await db.exec(await readFile('supabase/aus_trip_allow_admin_rooms.sql','utf8'));
+    await db.query('insert into public.aus_trip_itinerary(room_id,id,payload) values($1,$2,$3::jsonb)',[hash(keyB),marker,payload(marker,'note')]);
+    await seedRoom(keyA);
+    assert.equal((await db.query("select id from public.aus_trip_itinerary where payload->>'kind'='base_day'")).rows.length,23); // No cross-room seed.
+    await seedRoom(keyB);
+    assert.equal((await db.query("select id from public.aus_trip_itinerary where payload->>'kind'='base_day'")).rows.length,46);
+    await db.exec('set role anon');await header(keyB);
+    assert.equal((await db.query("select id from public.aus_trip_itinerary where payload->>'kind'='base_day'")).rows.length,23);
+    assert.equal((await db.query('select * from public.aus_trip_messages')).rows.length,0);
+    await db.query('insert into public.aus_trip_messages(room_id,id,payload) values($1,$2,$3::jsonb)',[hash(keyB),'second-event',payload('second-event')]);
+    assert.equal((await db.query('select * from public.aus_trip_messages')).rows.length,1);
     await header(keyA);
     assert.equal((await db.query('select * from public.aus_trip_messages')).rows.length,1);
+    assert.equal((await db.query("select * from public.aus_trip_messages where id='second-event'")).rows.length,0);
     // Even direct PostgREST-style inserts cannot grow a table without bound.
     await db.query(`insert into public.aus_trip_messages(room_id,id,payload)
       select $1, 'event-' || n, jsonb_build_object('id','event-' || n,'kind','ping','data',jsonb_build_object('message','hello'))

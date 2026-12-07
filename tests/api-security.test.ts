@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {enforceRateLimit,readBoundedJson,resetDevelopmentLimits,familyKeyStatus,clientIdentity} from '../src/lib/api-security';
+import {enforceRateLimit,readBoundedJson,resetDevelopmentLimits,clientIdentity} from '../src/lib/api-security';
+import {normalizeRoomKey,roomFingerprint,validRoomKey} from '../src/lib/room-key';
+import {createHash} from 'node:crypto';
 import {safeSharedEvent} from '../src/lib/validate-shared-event';
 
 const req=()=>new Request('https://trip.example/api/fx');
@@ -20,10 +22,11 @@ test('production limiting fails closed and sends only a keyed client hash to Sup
   }finally{globalThis.fetch=original;for(const k of keys){if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k];}resetDevelopmentLimits();}
 });
 
-test('room keys are compared to the provisioned server secret',()=>{
-  const old=process.env.FAMILY_ROOM_KEY;
-  try{delete process.env.FAMILY_ROOM_KEY;assert.equal(familyKeyStatus('a'.repeat(64)),'missing');process.env.FAMILY_ROOM_KEY='a'.repeat(64);assert.equal(familyKeyStatus('a'.repeat(64)),'ok');assert.equal(familyKeyStatus('b'.repeat(64)),'invalid');assert.equal(familyKeyStatus('bad'),'invalid');}
-  finally{if(old===undefined)delete process.env.FAMILY_ROOM_KEY;else process.env.FAMILY_ROOM_KEY=old;}
+test('room fingerprint hashes the normalized private key, not the key bytes',async()=>{
+  const key=normalizeRoomKey(`${'A'.repeat(32)}-${'A'.repeat(32)}`);
+  assert.equal(validRoomKey(key),true);assert.equal(validRoomKey('bad'),false);
+  assert.equal(await roomFingerprint(key),createHash('sha256').update(key,'utf8').digest('hex'));
+  assert.notEqual(await roomFingerprint(key),createHash('sha256').update(Buffer.from(key,'hex')).digest('hex'));
 });
 
 test('JSON parsing caps real UTF-8 and chunked bytes, content type and malformed data',async()=>{

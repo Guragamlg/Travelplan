@@ -37,6 +37,9 @@ export async function roomRequest(key:string,table:TableName,params:URLSearchPar
 export function roomParams(key:string,additional:Record<string,string>={}){
   return new URLSearchParams({room_id:`eq.${hashText(key)}`,...additional});
 }
+// An administrator, not a browser, creates the marker for an approved key's
+// fingerprint. The query is key-scoped and still passes the server-secret RLS
+// policy, so room verification does not require a project-wide service role.
 export async function roomExists(key:string){
   const response=await roomRequest(key,'aus_trip_itinerary',roomParams(key,{select:'id',id:`eq.${ROOM_MARKER_ID}`,limit:'1'}));
   const rows:unknown=await response.json();return Array.isArray(rows)&&rows.length===1;

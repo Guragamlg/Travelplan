@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { isIP } from 'node:net';
 import { validRoomKey } from './room-key';
 
@@ -77,13 +77,6 @@ export async function enforceRateLimit(request:Request,route:Route):Promise<Resp
     // No distributed limiter in development: the per-instance check above is the fallback.
   }
   return retry?apiError('Too many requests. Please try again shortly.',429,{'Retry-After':String(retry)}):null;
-}
-
-export function familyKeyStatus(key:unknown):'ok'|'invalid'|'missing'{
-  const expected=process.env.FAMILY_ROOM_KEY;
-  if(!validRoomKey(expected))return 'missing';
-  if(!validRoomKey(key))return 'invalid';
-  return timingSafeEqual(Buffer.from(key,'hex'),Buffer.from(expected,'hex'))?'ok':'invalid';
 }
 
 /** Stream and cap actual bytes, including chunked bodies and UTF-8, before JSON.parse. */

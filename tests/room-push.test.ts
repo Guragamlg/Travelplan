@@ -42,7 +42,7 @@ function mockPostgrest(){
       const additions=JSON.parse(String(options?.body)) as Row[];
       const markers=get('aus_trip_itinerary').filter(row=>row.id===ROOM_MARKER_ID);
       if(additions.some(row=>row.room_id!==room))return new Response('',{status:403});
-      if(table==='aus_trip_itinerary'&&additions.some(row=>row.id===ROOM_MARKER_ID)&&markers.some(row=>row.room_id!==room))return new Response('',{status:409});
+      if(table==='aus_trip_itinerary'&&additions.some(row=>row.id===ROOM_MARKER_ID))return new Response('',{status:403});
       if(additions.some(row=>row.id!==ROOM_MARKER_ID)&&!markers.some(row=>row.room_id===room))return new Response('',{status:409});
       const inserted:Row[]=[];for(const row of additions)if(!rows.some(item=>item.room_id===room&&item.id===row.id)){rows.push(row);inserted.push(row);}
       return headers.get('prefer')?.includes('return=representation')?Response.json(inserted,{status:201}):new Response(null,{status:201});
@@ -59,7 +59,7 @@ test('rental checklist updates are valid events',()=>{
   for(const list of Object.values(rentalChecklists))for(const item of list.items)assert.equal(validEvent(makeEvent('checklist',{list:list.id,item,done:true})),true,item);
 });
 
-test('room API enforces one room, bounded immutable updates and wrong-key isolation',async()=>{
+test('room API verifies admin-provisioned markers, bounded updates and room isolation',async()=>{
   const oldFetch=globalThis.fetch,restoreEnv=setEnv();
   const mock=mockPostgrest();globalThis.fetch=mock.fetch;
   try{
@@ -70,12 +70,17 @@ test('room API enforces one room, bounded immutable updates and wrong-key isolat
     mock.tables.set('aus_trip_itinerary',[{room_id:hashText(keyA),id:ROOM_MARKER_ID,payload:{id:ROOM_MARKER_ID,kind:'note'}}]);
     mock.tables.get('aus_trip_itinerary')!.push({room_id:hashText(keyA),id:'longway-day-01-v1',payload:{id:'longway-day-01-v1',kind:'base_day',day:{number:1}}});
     assert.equal((await call({key:keyA,action:'probe'})).body.exists,true);
-    assert.equal((await call({key:keyB,action:'create'})).status,404);
+    assert.equal((await call({key:keyB,action:'create'})).status,400);
     assert.equal((await call({key:keyB,action:'probe'})).body.exists,false);
     assert.equal((await call({key:keyB,action:'read'})).status,404);
+    // Setting an environment key cannot claim a room; only an admin marker can.
+    process.env.FAMILY_ROOM_KEY=keyB;assert.equal((await call({key:keyB,action:'probe'})).body.exists,false);
+    mock.tables.get('aus_trip_itinerary')!.push({room_id:hashText(keyB),id:ROOM_MARKER_ID,payload:{id:ROOM_MARKER_ID,kind:'note'}});
+    assert.equal((await call({key:keyB,action:'probe'})).body.exists,true);
     assert.equal((await call({key:keyA,action:'write',events:[ping]})).body.inserted.length,1);
     assert.equal((await call({key:keyA,action:'write',events:[{...ping,data:{message:'overwrite'}}]})).body.inserted.length,0);
     assert.deepEqual((await call({key:keyA,action:'read'})).body.events,[ping]);
+    assert.deepEqual((await call({key:keyB,action:'read'})).body.events,[]);
     assert.equal((await call({key:keyA,action:'write',events:[{...ping,id:ROOM_MARKER_ID}]})).status,400);
     assert.equal((await call({key:keyA,action:'write',events:Array(101).fill(ping)})).status,400);
     assert.equal((await call({key:keyA,action:'write',events:[{...ping,data:{message:''}}]})).status,400);
