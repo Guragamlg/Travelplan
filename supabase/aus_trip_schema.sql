@@ -168,12 +168,11 @@ end $$;
 revoke all on function public.aus_trip_consume_limit(text,text,text) from public;
 grant execute on function public.aus_trip_consume_limit(text,text,text) to anon, authenticated;
 
--- The single room is established by its marker. Every event/subscription must refer
--- to that marker, and only one marker may exist. Public roles cannot insert the marker.
--- After applying this schema, an administrator must provision it using ONLY the generated
--- key's SHA-256 fingerprint, never the family key. An unprovisioned room cannot be claimed.
-create unique index aus_trip_single_room on public.aus_trip_itinerary ((true))
-  where id = 'longway-room-marker-v1';
+-- Every room is established by an administrator-created marker. Every event
+-- and subscription must refer to that room's marker. Public roles cannot insert
+-- markers, so removing the old singleton restriction does not allow a browser to
+-- claim arbitrary rooms. Provision only the key's SHA-256 fingerprint, never the
+-- family key. Existing single-room installations use aus_trip_allow_admin_rooms.sql.
 do $$
 declare target text;
 begin
@@ -236,7 +235,7 @@ begin
     end if;
     if not exists (select 1 from pg_policies where schemaname='public' and tablename=target and policyname='aus_trip_key_insert') then
       if target='aus_trip_itinerary' then
-        -- The first marker is an administrator-only provisioning operation.
+        -- Room markers are administrator-only provisioning operations.
         execute format('create policy aus_trip_key_insert on public.%I for insert to anon, authenticated with check ((%s) and id <> %L and payload->>''kind'' in (''place'',''note'') and id not like ''longway-day-%%'')',target,key_predicate,'longway-room-marker-v1');
       else
         execute format('create policy aus_trip_key_insert on public.%I for insert to anon, authenticated with check (%s)',target,key_predicate);

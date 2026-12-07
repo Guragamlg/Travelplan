@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import webpush from 'web-push';
 import { hashText, EVENT_TABLES, roomExists, roomParams, roomRequest } from '@/lib/room-server';
 import { configuredVapid, validPushSubscription } from '@/lib/push-server';
-import { ApiInputError, apiError, enforceRateLimit, familyKeyStatus, readBoundedJson } from '@/lib/api-security';
+import { ApiInputError, apiError, enforceRateLimit, readBoundedJson } from '@/lib/api-security';
 import { validRoomKey } from '@/lib/room-key';
 import { validEvent, type TripEvent } from '@/lib/storage';
 
@@ -15,9 +15,7 @@ export async function POST(request:Request){
   try{
     const body=await readBoundedJson(request,20000) as {key?:unknown;action?:unknown;subscription?:unknown;kind?:unknown;eventId?:unknown};
     if(!body||typeof body!=='object'||!validRoomKey(body.key))return result({error:'Invalid family key.'},400);
-    const key=body.key,access=familyKeyStatus(key);
-    if(access==='missing')return result({error:'Family alerts are not configured.'},503);
-    if(access!=='ok')return result({error:'Connect to a family room first.'},404);
+    const key=body.key;
     if(!(await roomExists(key)))return result({error:'Connect to a family room first.'},404);
     const vapid=configuredVapid();
     if(body.action==='vapid')return result({publicKey:vapid.publicKey});
