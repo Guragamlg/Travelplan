@@ -30,9 +30,12 @@ try{
   assert.ok(guide.provider,'Assistant returned no provider or fallback');
   const hosted=['Gemini','Groq','xAI'].includes(guide.provider)&&!guide.unavailable&&typeof guide.reply==='string'&&guide.reply.length>0;
   if(process.env.TRIP_REQUIRE_HOSTED_AI==='1'&&!hosted){
-    const source=['Gemini','Groq','xAI'].includes(guide.diagnostic?.provider)?guide.diagnostic.provider:'unknown';
+    let source=['Gemini','Groq','xAI'].includes(guide.diagnostic?.provider)?guide.diagnostic.provider:'unknown';
     const codes=['credentials','quota','model_unavailable','request_rejected','temporarily_unavailable'];
-    const code=codes.includes(guide.diagnostic?.code)?guide.diagnostic.code:'unavailable';
+    let code=codes.includes(guide.diagnostic?.code)?guide.diagnostic.code:'unavailable';
+    if(guide.reason==='Join the family room on this device to use the hosted assistant.'){source='room';code='not_provisioned';}
+    else if(guide.reason==='Family room verification is temporarily unavailable. Try again online.'){source='room';code='verification_unavailable';}
+    else if(guide.reason==='No hosted AI provider is configured. The local guide is available.'){source='local';code='not_configured';}
     throw new Error(`Hosted assistant unavailable (${source}: ${code})`);
   }
   console.log(hosted?`PASS: assistant guardrail and ${guide.provider} hosted response`:'PASS: assistant guardrail and local fallback');
