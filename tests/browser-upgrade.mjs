@@ -14,6 +14,32 @@ async function context(profile,options={}){
   await c.route('**/api/fx',r=>r.fulfill({json:{rate:2.4,date:'2026-12-01',source:'Fawaz Ahmed exchange-api',fallback:false}}));
   await c.route('**/api/enrich-place?*',r=>r.fulfill({json:{name:'Test family lookout',latitude:-27.45,longitude:153.05,photo:null}}));
   await c.route('**/api/radar?*',r=>{const url=new URL(r.request().url()),type=url.searchParams.get('type');return r.fulfill({json:{source:'OpenStreetMap test fixture',places:[{id:'osm-1',name:type==='parking'?'Test car park':type==='food'?'Test cafe':'Test fuel',type,lat:-27.45,lon:153.05,distanceKm:0.8,...(type==='parking'?{height:'2.1',charge:'$4/hour'}:{})}],pricesAvailable:false}});});
+  // A mocked hosted provider exercises client-side review and projection, not live Gemini.
+  await c.route('**/api/aggu-ai',r=>{
+    const request=r.request(),body=request.postDataJSON(),message=body.message;
+    assert.equal(request.headers()['x-trip-room-key'],undefined);assert.ok(body.stops.length>=85);assert.equal(body.profile,profile);
+    const respond=value=>r.fulfill({json:{provider:'Gemini',override:body.override,...value}});
+    if(message==='Agam')return r.fulfill({json:{provider:'mode switch',reply:'Override active.',override:true,session:'test-session'}});
+    if(message==='Solve my algebra homework')return respond({reply:'Hey Dad, I’m Aggu’s AI, focused on our family trip. Ask about the itinerary or use the override.'});
+    if(message==='What is 2 + 2?'){assert.equal(body.override,true);return respond({reply:'Two plus two is four.'});}
+    if(message==='What should I wear?')return respond({reply:'Light clothes and a sunhat are useful for the trip.'});
+    if(message==='What are we doing on 21st december')return respond({reply:'Day 8 on 21 December is our Gold Coast day.'});
+    if(message==='Test a malformed request')return r.fulfill({status:400,json:{error:'Please revise that request.'}});
+    if(message==='Show day 8 during outage')return r.fulfill({status:503,json:{error:'Assistant is temporarily unavailable.'}});
+    let call;
+    if(message==='Add "Test family lookout" to day 3')call={name:'add_itinerary_stop',args:{dayNumber:3,title:'Test family lookout'}};
+    if(message==='Add "Removed detour" to day 3')call={name:'add_itinerary_stop',args:{dayNumber:3,title:'Removed detour'}};
+    if(message==='Remove "Removed detour" on day 3')call={name:'remove_itinerary_stop',args:{stopId:body.stops.find(s=>s.name==='Removed detour').id}};
+    if(message==='Move "Test family lookout" to day 4')call={name:'move_stop_to_day',args:{stopId:body.stops.find(s=>s.name==='Test family lookout').id,targetDayNumber:4}};
+    if(message==='Update "Test family lookout" note to "Bring binoculars" on day 4')call={name:'update_itinerary_stop',args:{stopId:body.stops.find(s=>s.name==='Test family lookout').id,updates:{note:'Bring binoculars'}}};
+    if(message==='Log expense $12.50 for "Parking" on day 4')call={name:'add_expense_or_note',args:{title:'Parking',amountAud:12.5,category:'Transport',dayNumber:4}};
+    if(message==='Add note "Meet at the gate" to day 4')call={name:'add_expense_or_note',args:{title:'Meet at the gate',dayNumber:4}};
+    if(message==='Remove "Hertz Ipswich Downtown" on day 3'){
+      assert.ok(body.notes.some(n=>n.text==='Meet at the gate'));assert.ok(body.expenses.some(e=>e.amount===12.5));
+      call={name:'remove_itinerary_stop',args:{stopId:'base-3-0'}};
+    }
+    return call?respond({reply:'A suggested action for review.',toolCall:call}):r.fulfill({json:{provider:'local',unavailable:true,reason:'Provider unavailable in this test.',override:body.override}});
+  });
   const page=await c.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto(base,{waitUntil:'load',timeout:90000});
   await page.locator('#profile-heading').waitFor();return {c,page};
 }
@@ -32,9 +58,16 @@ try{
   await page.getByRole('button',{name:'Parking',exact:true}).click();await page.getByRole('button',{name:'Search nearby'}).click();await page.getByText('Test car park',{exact:true}).waitFor();await page.getByText(/clearance/i).first().waitFor();
   await page.getByRole('button',{name:'Aggu’s AI',exact:true}).click();await page.getByRole('dialog',{name:'Aggu’s AI'}).waitFor();
   await page.screenshot({path:'.arena/screenshots/aggu-desktop.png'});
+  await ask(page,'What are we doing on 21st december');await page.getByText(/Day 8 on 21 December is our Gold Coast day/).waitFor();
+  await ask(page,'What should I wear?');await page.getByText(/Light clothes and a sunhat/).waitFor();
   await ask(page,'Solve my algebra homework');await page.getByText(/Hey Dad, I’m Aggu’s AI/).waitFor();
-  await ask(page,'Agam');await page.getByText('OVERRIDE ON',{exact:true}).waitFor();await page.getByRole('button',{name:'Re-lock'}).click();await page.getByText('TRIP-ONLY MODE',{exact:true}).waitFor();
+  await ask(page,'Agam');await page.getByText('Override Active',{exact:true}).waitFor();await ask(page,'What is 2 + 2?');await page.getByText('Two plus two is four.').waitFor();
+  await page.getByRole('button',{name:'Re-lock Guardrail'}).click();await page.getByText('TRIP-ONLY MODE',{exact:true}).waitFor();
+  await ask(page,'Test a malformed request');await page.getByText('Please revise that request.').waitFor();
+  await ask(page,'Show day 8 during outage');await page.getByText(/Day 8 · Monday, 21 December 2026 · Gold Coast/).waitFor();await page.getByText(/Assistant is temporarily unavailable/).waitFor();
   await ask(page,'Add "Test family lookout" to day 3');await page.getByText('REVIEW THE CHANGE').waitFor();await page.getByText(/suggested map pin/i).waitFor();await apply(page);
+  await ask(page,'Add "Removed detour" to day 3');await page.getByText('REVIEW THE CHANGE').waitFor();await apply(page);
+  await ask(page,'Remove "Removed detour" on day 3');await page.getByText('REVIEW THE CHANGE').waitFor();await apply(page);
   await ask(page,'Move "Test family lookout" to day 4');await page.getByText('REVIEW THE CHANGE').waitFor();await apply(page);
   await ask(page,'Update "Test family lookout" note to "Bring binoculars" on day 4');await page.getByText('REVIEW THE CHANGE').waitFor();await apply(page);
   await page.getByRole('button',{name:'Undo update stop'}).click();await page.getByText(/Update stop undone/).first().waitFor();
@@ -45,10 +78,10 @@ try{
   await page.getByRole('button',{name:'Day by day',exact:true}).click();await page.getByRole('button',{name:/Brisbane for fifty cents/}).click();
   await page.getByRole('heading',{name:'Test family lookout'}).waitFor();await page.getByText('Meet at the gate',{exact:true}).waitFor();
   assert.equal(await page.getByText('Bring binoculars',{exact:true}).count(),0);
-  const [pdf]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Master trip PDF'}).click()]);const data=(await readFile(await pdf.path())).toString('latin1');assert.match(data,/Test family lookout/);assert.match(data,/Meet at the gate/);assert.match(data,/A\$12\.50/);
-  await page.getByRole('button',{name:'The route',exact:true}).click();await page.locator('.map-current-plan').getByText('Test family lookout').waitFor();
+  const [pdf]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Master trip PDF'}).click()]);const data=(await readFile(await pdf.path())).toString('latin1');assert.match(data,/Test family lookout/);assert.match(data,/Meet at the gate/);assert.match(data,/A\$12\.50/);assert.doesNotMatch(data,/Removed detour/);
+  await page.getByRole('button',{name:'The route',exact:true}).click();await page.locator('.map-current-plan').getByText('Test family lookout').waitFor();assert.equal(await page.locator('.map-current-plan').getByText('Removed detour').count(),0);
   await page.getByRole('button',{name:'Budget & food',exact:true}).click();await page.getByText('Parking',{exact:true}).first().waitFor();
-  await page.getByRole('button',{name:'Overview',exact:true}).click();await switchProfile(page,'Mom');
+  await page.getByRole('button',{name:'Overview',exact:true}).click();await page.getByLabel('Current shared trip summary').getByText('86 stops').waitFor();await page.getByLabel('Current shared trip summary').getByText(/12\.50/).waitFor();await switchProfile(page,'Mom');
   await page.getByRole('heading',{name:/Mom’s little notes/}).waitFor();assert.equal(await page.getByRole('heading',{name:/Fuel & parking/}).count(),0);
   await page.getByLabel('Mom’s device-only notes').fill('Device-only sample note');await page.getByRole('button',{name:'Save on this device'}).click();
   await switchProfile(page,'Dad');assert.equal(await page.getByText('Device-only sample note').count(),0);
@@ -65,5 +98,5 @@ try{
   await mobile.c.setOffline(true);await ask(mobile.page,'Add "Offline beach" to day 2');await mobile.page.getByText('REVIEW THE CHANGE').waitFor();await mobile.page.getByText(/Offline: add the stop now/).waitFor();await apply(mobile.page);
   await mobile.page.getByRole('button',{name:'Close',exact:true}).click();await mobile.page.getByRole('button',{name:'Days',exact:true}).click();await mobile.page.getByRole('button',{name:/A day to just be/}).click();await mobile.page.getByRole('heading',{name:'Offline beach'}).waitFor();
   await mobile.c.close();assert.deepEqual(errors,[]);
-  console.log('Upgrade browser smoke passed: profile isolation, offline/online local guide, override/re-lock, core confirmation, stop changes/undo, spending, shared notes, PDF, map summary and responsive drawer. Provider data mocked.');
+  console.log('Upgrade browser smoke passed: mocked hosted tool proposals, review/core confirmation, add/move/edit/remove/undo, shared notes/spending across overview, days, route, budget and PDF, offline fallback and override. Provider data mocked.');
 }finally{await browser.close();}

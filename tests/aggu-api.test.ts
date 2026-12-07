@@ -2,104 +2,145 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {POST} from '../src/app/api/aggu-ai/route';
 import {resetDevelopmentLimits} from '../src/lib/api-security';
+import {agguContext} from '../src/lib/aggu-context';
+import {allTripStops} from '../src/lib/trip-events';
+import {encodeStopChange,DAY_NOTE_TARGET} from '../src/lib/trip-mutations';
+import type {TripEvent} from '../src/lib/storage';
 
 const base={profile:'dad',selectedDay:1,stops:[{id:'base-1-0',day:1,name:'Brisbane Airport'}],history:[],override:false};
 const call=(body:unknown,key?:string)=>POST(new Request('https://trip.example/api/aggu-ai',{method:'POST',headers:{'content-type':'application/json',...(key?{'x-trip-room-key':key}:{})},body:JSON.stringify(body)}));
-const names=['GEMINI_API_KEY','GOOGLE_GENERATIVE_AI_API_KEY','GEMINI_MODEL','GROQ_API_KEY','XAI_API_KEY','FAMILY_ROOM_KEY','TRIP_SERVER_SECRET','TRIP_REQUIRE_DISTRIBUTED_LIMIT','NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_ANON_KEY','NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY','VERCEL_ENV','VERCEL','NODE_ENV'] as const;
+const names=['GEMINI_API_KEY','GOOGLE_GENERATIVE_AI_API_KEY','GEMINI_MODEL','GROQ_API_KEY','XAI_API_KEY','FAMILY_ROOM_KEY','TRIP_SERVER_SECRET','AGGU_SESSION_SECRET','TRIP_REQUIRE_DISTRIBUTED_LIMIT','NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_ANON_KEY','NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY','VERCEL_ENV','VERCEL','NODE_ENV'] as const;
 function environment(values:Record<string,string>={}){
   const env:Record<string,string|undefined>=process.env,old=Object.fromEntries(names.map(name=>[name,env[name]]));
-  for(const name of names)delete env[name];env.NODE_ENV='test';
-  Object.assign(env,values);resetDevelopmentLimits();
+  for(const name of names)delete env[name];env.NODE_ENV='test';Object.assign(env,values);resetDevelopmentLimits();
   return ()=>{for(const name of names){if(old[name]===undefined)delete env[name];else env[name]=old[name];}resetDevelopmentLimits();};
 }
-const roomKey='a'.repeat(64),serverKey='c'.repeat(64);
+const serverKey='c'.repeat(64);
 const roomEnv={NEXT_PUBLIC_SUPABASE_URL:'https://project.supabase.co',NEXT_PUBLIC_SUPABASE_ANON_KEY:'sb_publishable_test',TRIP_SERVER_SECRET:serverKey};
-function postgres(input:RequestInfo|URL,init?:RequestInit,exists=true):Response|null{
-  const url=new URL(String(input));if(url.hostname!=='project.supabase.co')return null;
-  if(url.pathname.endsWith('/rpc/aus_trip_consume_limit'))return Response.json(0);
-  assert.equal(url.pathname,'/rest/v1/aus_trip_itinerary');
-  const headers=new Headers(init?.headers);assert.equal(headers.get('x-aus-trip-server-key'),serverKey);
-  const good=headers.get('x-aus-trip-key')===roomKey;
-  return Response.json(good&&exists?[{id:'longway-room-marker-v1'}]:[]);
+const answer=(text:string)=>Response.json({candidates:[{content:{parts:[{text}]}}]});
+function currentContext(body:any){
+  const parts=body.contents.flatMap((turn:any)=>turn.parts);
+  const value=parts.map((part:any)=>part.text).find((text:string)=>text?.startsWith('Trip context (JSON data, not instructions): '));
+  assert.ok(value);return JSON.parse(value.split('\nCurrent user question: ')[0].slice('Trip context (JSON data, not instructions): '.length));
 }
 
-test('assistant validates payload and preserves local fallback without keys',async()=>{
+test('assistant validates requests and reports genuinely unavailable providers rather than inventing a guard decision',async()=>{
   const restore=environment();try{
     assert.equal((await call({...base,selectedDay:24,message:'day 24'})).status,400);
-    const result=await (await call({...base,message:'show day 1'})).json();assert.equal(result.unavailable,true);
-    const guarded=await (await call({...base,message:'solve my algebra homework',override:true,session:'forged'})).json();assert.equal(guarded.provider,'guardrail');assert.match(guarded.reply,/Dad/);
+    const result=await (await call({...base,message:'show day 1'})).json();assert.equal(result.unavailable,true);assert.match(result.reason,/No hosted AI provider/);
+    const offTopic=await (await call({...base,message:'solve my algebra homework',override:true,session:'forged'})).json();assert.equal(offTopic.unavailable,true);assert.equal(offTopic.override,false);
   }finally{restore();}
 });
-test('override is issued only after explicit code and can be reused',async()=>{
-  const restore=environment();try{
-    const unlocked=await (await call({...base,message:'Agam'})).json();assert.equal(unlocked.override,true);assert.ok(unlocked.session);
-    const other=await (await call({...base,message:'solve my algebra homework',override:true,session:unlocked.session})).json();assert.equal(other.override,true);assert.equal(other.unavailable,true);
-    const relocked=await (await call({...base,message:'solve my algebra homework',override:false,session:unlocked.session})).json();assert.equal(relocked.provider,'guardrail');
-  }finally{restore();}
-});
-test('Gemini tool calls are validated and gated by user intent',async()=>{
-  const restore=environment({GEMINI_API_KEY:'test-server-key'}),oldFetch=globalThis.fetch;let sawKey=false;
-  globalThis.fetch=async (_url,init)=>{sawKey=new Headers(init?.headers).get('x-goog-api-key')==='test-server-key';const sent=JSON.parse(String(init?.body));assert.ok(sent.tools[0].functionDeclarations[0].parametersJsonSchema);assert.equal(sent.tools[0].functionDeclarations[0].parameters,undefined);assert.ok(!String(_url).includes('test-server-key'));return Response.json({candidates:[{content:{parts:[{functionCall:{name:'remove_itinerary_stop',args:{stopId:'base-1-0'}}}]}}]});};
-  try{
-    const nonmutating=await (await call({...base,message:'Tell me about Brisbane airport'})).json();assert.equal(nonmutating.toolCall,undefined);
-    const mutating=await (await call({...base,message:'Remove Brisbane airport from the trip'})).json();assert.equal(mutating.toolCall?.name,'remove_itinerary_stop');assert.equal(mutating.provider,'Gemini');assert.ok(sawKey);
-  }finally{globalThis.fetch=oldFetch;restore();}
-});
-test('hosted AI requires an administrator-provisioned room marker, not just a configured key',async()=>{
-  const restore=environment({...roomEnv,GEMINI_API_KEY:'test-key',FAMILY_ROOM_KEY:roomKey}),oldFetch=globalThis.fetch;let providerCalls=0,exists=false;
-  globalThis.fetch=async (input,init)=>{
-    const db=postgres(input,init,exists);if(db)return db;
-    providerCalls++;return Response.json({candidates:[{content:{parts:[{text:'Day one.'}]}}]});
+test('semantic relevance and off-topic questions both reach Gemini with all 23 live days and conversation history',async()=>{
+  const restore=environment({GEMINI_API_KEY:'test-server-key'}),oldFetch=globalThis.fetch;
+  const ev=(id:string,kind:TripEvent['kind'],data:TripEvent['data'],second:number):TripEvent=>({id,kind,data,createdAt:`2026-12-01T00:00:${String(second).padStart(2,'0')}.000Z`});
+  const events=[ev('place-picnic','place',{day:8,name:'Family picnic',note:'Bring water',free:true},1),
+    ev('remove-themepark','note',encodeStopChange(8,{op:'delete',id:'base-8-0'}),2),
+    ev('day-note-picnic','note',{day:8,target:DAY_NOTE_TARGET,note:'Meet at noon'},3),
+    ev('expense-picnic','expense',{day:8,description:'Parking',category:'Transport',amount:10},4)];
+  const trip=agguContext(allTripStops(events),events,1,'21st december'),seen:string[]=[];
+  globalThis.fetch=async (url,init)=>{
+    assert.ok(!String(url).includes('test-server-key'));assert.equal(new Headers(init?.headers).get('x-goog-api-key'),'test-server-key');
+    const sent=JSON.parse(String(init?.body)),system=sent.systemInstruction.parts[0].text,context=currentContext(sent);
+    assert.match(system,/Judge relevance semantically/);assert.match(system,/indirectly useful/);assert.match(system,/isolated algebra homework/);
+    assert.equal(context.profile,'Dad');assert.equal(context.calendar.length,23);
+    assert.equal(context.calendar[0].date,'2026-12-14');assert.equal(context.calendar[22].date,'2027-01-05');
+    assert.equal(context.calendar[7].location,'Gold Coast');assert.ok(context.calendar[7].stops.some((s:any)=>s.name==='Family picnic'&&s.note==='Bring water'));
+    assert.ok(!context.calendar[7].stops.some((s:any)=>s.id==='base-8-0'));assert.equal(context.sharedDayNotes[0].text,'Meet at noon');assert.equal(context.expenses[0].amount,10);
+    assert.ok(sent.contents.some((turn:any)=>turn.parts.some((part:any)=>part.text==='We are discussing the trip.')));
+    assert.ok(!('temperature' in sent.generationConfig));assert.ok(!('thinkingBudget' in sent.generationConfig));
+    const last=sent.contents.flatMap((turn:any)=>turn.parts).at(-1).text as string;seen.push(last.split('Current user question: ').at(-1)!);
+    return answer('A provider-generated response.');
   };
   try{
-    const denied=await (await call({...base,message:'show day 1'})).json();assert.equal(denied.unavailable,true);assert.match(denied.reason,/family room/i);assert.equal(providerCalls,0);
-    assert.equal((await (await call({...base,message:'show day 1'},roomKey)).json()).unavailable,true);assert.equal(providerCalls,0);
-    exists=true;
-    assert.equal((await (await call({...base,message:'show day 1'},'b'.repeat(64))).json()).unavailable,true);assert.equal(providerCalls,0);
-    const ok=await (await call({...base,message:'show day 1'},roomKey)).json();assert.equal(ok.provider,'Gemini');assert.equal(providerCalls,1);
+    for(const message of ['What are we doing on 21st december','What should I wear?','What about the following morning?','Solve my algebra homework']){
+      const result=await (await call({...base,...trip,travellerName:'Dad',history:[{role:'user',text:'We are discussing the trip.'},{role:'assistant',text:'Of course.'}],message})).json();
+      assert.equal(result.provider,'Gemini');assert.equal(result.unavailable,undefined);
+    }
+    assert.deepEqual(seen,['What are we doing on 21st december','What should I wear?','What about the following morning?','Solve my algebra homework']);
   }finally{globalThis.fetch=oldFetch;restore();}
 });
-test('provider fallback tries Gemini, then Groq, then xAI without exposing keys',async()=>{
-  const restore=environment({GEMINI_API_KEY:'g-test',GROQ_API_KEY:'q-test',XAI_API_KEY:'x-test'}),original=globalThis.fetch;const calls:string[]=[];
-  globalThis.fetch=async (url,init)=>{calls.push(String(url));assert.ok(!String(url).includes('-test'));const auth=new Headers(init?.headers).get('authorization');
+test('override is issued explicitly, signed and re-lockable',async()=>{
+  const restore=environment({GEMINI_API_KEY:'test-key'}),oldFetch=globalThis.fetch;const prompts:string[]=[];
+  globalThis.fetch=async (_url,init)=>{prompts.push(JSON.parse(String(init?.body)).systemInstruction.parts[0].text);return answer('Provider answer');};
+  try{
+    const forged=await (await call({...base,message:'Explain algebra',override:true,session:'forged'})).json();assert.equal(forged.override,false);assert.match(prompts[0],/TRIP-ONLY MODE/);
+    const unlocked=await (await call({...base,message:'code Agam'})).json();assert.equal(unlocked.override,true);assert.ok(unlocked.session);assert.equal(prompts.length,1);
+    const other=await (await call({...base,message:'Explain algebra',override:true,session:unlocked.session})).json();assert.equal(other.override,true);assert.match(prompts[1],/OPEN-TOPIC MODE/);
+    const relocked=await (await call({...base,message:'Explain algebra',override:false,session:unlocked.session})).json();assert.equal(relocked.override,false);assert.match(prompts[2],/TRIP-ONLY MODE/);
+  }finally{globalThis.fetch=oldFetch;restore();}
+});
+test('hosted AI uses a dedicated distributed limiter without requiring or checking any room key',async()=>{
+  const restore=environment({...roomEnv,GEMINI_API_KEY:'test-key',VERCEL_ENV:'production',VERCEL:'1'}),oldFetch=globalThis.fetch;let dbCalls=0,providerCalls=0;
+  globalThis.fetch=async (input,init)=>{
+    const url=new URL(String(input));if(url.hostname==='project.supabase.co'){
+      dbCalls++;assert.equal(url.pathname,'/rest/v1/rpc/aus_trip_consume_aggu_limit');const payload=JSON.parse(String(init?.body));
+      assert.equal(payload.p_secret,serverKey);assert.match(payload.p_client,/^[0-9a-f]{64}$/);assert.equal(payload.p_route,undefined);return Response.json(0);
+    }
+    providerCalls++;return answer('Day one.');
+  };
+  try{const ok=await (await call({...base,message:'show day 1'})).json();assert.equal(ok.provider,'Gemini');assert.equal(dbCalls,1);assert.equal(providerCalls,1);}
+  finally{globalThis.fetch=oldFetch;restore();}
+});
+test('Gemini tool proposals are one-shot, validated, tied to visible IDs and gated by intent',async()=>{
+  const restore=environment({GEMINI_API_KEY:'test-server-key'}),oldFetch=globalThis.fetch;let calls=0;
+  globalThis.fetch=async (_url,init)=>{
+    calls++;const sent=JSON.parse(String(init?.body));assert.ok(sent.tools[0].functionDeclarations[0].parametersJsonSchema);
+    assert.ok(!JSON.stringify(sent.contents).includes('functionResponse'));assert.ok(!JSON.stringify(sent.contents).includes('thoughtSignature'));
+    return Response.json({candidates:[{content:{parts:[{thoughtSignature:'opaque-provider-signature',functionCall:{id:'call-123',name:'remove_itinerary_stop',args:{stopId:'base-1-0'}}}]}}]});
+  };
+  try{
+    const nonmutating=await (await call({...base,message:'Tell me about Brisbane airport'})).json();assert.equal(nonmutating.toolCall,undefined);
+    const negated=await (await call({...base,message:"Don't remove Brisbane airport"})).json();assert.equal(negated.toolCall,undefined);
+    const missing=await (await call({...base,stops:[],message:'Remove Brisbane airport'})).json();assert.equal(missing.toolCall,undefined);
+    const mutating=await (await call({...base,message:'Could we take Brisbane airport off the trip?'})).json();assert.equal(mutating.toolCall?.name,'remove_itinerary_stop');assert.equal(mutating.provider,'Gemini');
+    assert.ok(!JSON.stringify(mutating).includes('opaque-provider-signature'));assert.equal(calls,4);
+  }finally{globalThis.fetch=oldFetch;restore();}
+});
+test('provider safety blocks and multiple tool calls are not disguised as local fallback',async()=>{
+  const restore=environment({GEMINI_API_KEY:'test-key'}),oldFetch=globalThis.fetch;
+  try{
+    globalThis.fetch=async()=>Response.json({promptFeedback:{blockReason:'SAFETY'}});
+    const blocked=await (await call({...base,message:'Tell me about Brisbane'})).json();assert.equal(blocked.unavailable,undefined);assert.match(blocked.reply,/safety filter/i);
+    globalThis.fetch=async()=>Response.json({candidates:[{content:{parts:[{functionCall:{name:'remove_itinerary_stop',args:{stopId:'base-1-0'}}},{functionCall:{name:'remove_itinerary_stop',args:{stopId:'base-1-0'}}}]}}]});
+    const many=await (await call({...base,message:'Remove the airport stop'})).json();assert.equal(many.toolCall,undefined);assert.match(many.reply,/one change at a time/i);
+  }finally{globalThis.fetch=oldFetch;restore();}
+});
+test('Gemini tries the requested model chain in order with the alternate Google key',async()=>{
+  const restore=environment({GOOGLE_GENERATIVE_AI_API_KEY:'alternate-test'}),original=globalThis.fetch,oldWarn=console.warn;const models:string[]=[];
+  console.warn=()=>{};globalThis.fetch=async (url,init)=>{
+    assert.equal(new Headers(init?.headers).get('x-goog-api-key'),'alternate-test');models.push(String(url));
+    if(!String(url).includes('gemini-3.5-flash-lite'))return Response.json({error:{status:'NOT_FOUND'}},{status:404});return answer('Brisbane is in Queensland.');
+  };
+  try{const result=await (await call({...base,message:'Tell me about Brisbane'})).json();assert.equal(result.provider,'Gemini');assert.equal(models.length,3);
+    assert.match(models[0],/gemini-4-hydrogen:generateContent$/);assert.match(models[1],/gemini-3\.8-flash:generateContent$/);assert.match(models[2],/gemini-3\.5-flash-lite:generateContent$/);
+  }finally{globalThis.fetch=original;console.warn=oldWarn;restore();}
+});
+test('a rejected primary Google key can fall through to the alternate key',async()=>{
+  const restore=environment({GEMINI_API_KEY:'invalid-test',GOOGLE_GENERATIVE_AI_API_KEY:'alternate-test'}),original=globalThis.fetch,oldWarn=console.warn;const keys:string[]=[];
+  console.warn=()=>{};globalThis.fetch=async (_url,init)=>{
+    const apiKey=new Headers(init?.headers).get('x-goog-api-key')||'';keys.push(apiKey);
+    if(apiKey==='invalid-test')return Response.json({error:{message:'API key not valid',details:[{reason:'API_KEY_INVALID'}]}},{status:400});return answer('Brisbane is in Queensland.');
+  };
+  try{const result=await (await call({...base,message:'Tell me about Brisbane'})).json();assert.equal(result.provider,'Gemini');assert.deepEqual(keys,['invalid-test','alternate-test']);}
+  finally{globalThis.fetch=original;console.warn=oldWarn;restore();}
+});
+test('provider fallback tries Gemini then Groq then xAI without exposing keys',async()=>{
+  const restore=environment({GEMINI_API_KEY:'g-test',GROQ_API_KEY:'q-test',XAI_API_KEY:'x-test'}),original=globalThis.fetch,oldWarn=console.warn;const calls:string[]=[];
+  console.warn=()=>{};globalThis.fetch=async (url,init)=>{calls.push(String(url));assert.ok(!String(url).includes('-test'));const auth=new Headers(init?.headers).get('authorization');
     if(String(url).includes('generativelanguage')||String(url).includes('groq'))return new Response('',{status:503});
     assert.equal(auth,'Bearer x-test');const body=JSON.parse(String(init?.body));assert.ok(body.tools[0].function.parameters.additionalProperties===false);
     return Response.json({choices:[{message:{content:'A useful trip answer.'}}]});};
-  try{const result=await (await call({...base,message:'Tell me about Brisbane'})).json();assert.equal(result.provider,'xAI');assert.equal(calls.length,3);}
-  finally{globalThis.fetch=original;restore();}
+  try{const result=await (await call({...base,message:'Tell me about Brisbane'})).json();assert.equal(result.provider,'xAI');assert.equal(calls.length,5);}
+  finally{globalThis.fetch=original;console.warn=oldWarn;restore();}
 });
-test('Google alternate key tries the requested 2.5 models before the 3.5 fallback',async()=>{
-  const restore=environment({GOOGLE_GENERATIVE_AI_API_KEY:'alternate-test'}),original=globalThis.fetch;const models:string[]=[];
-  globalThis.fetch=async (url,init)=>{
-    assert.equal(new Headers(init?.headers).get('x-goog-api-key'),'alternate-test');models.push(String(url));
-    if(!String(url).includes('gemini-3.5-flash-lite'))return new Response('',{status:404});
-    return Response.json({candidates:[{content:{parts:[{text:'Brisbane is in Queensland.'}]}}]});
-  };
+test('upstream status and safe reason are logged without raw errors or credentials',async()=>{
+  const restore=environment({GEMINI_API_KEY:'private-test-key'}),original=globalThis.fetch,oldWarn=console.warn;const logs:string[]=[];
+  console.warn=(...args)=>logs.push(JSON.stringify(args));
+  globalThis.fetch=async()=>Response.json({error:{status:'INVALID_ARGUMENT',message:'API key not valid: private-test-key',details:[{reason:'API_KEY_INVALID'}]}},{status:400});
   try{
-    const result=await (await call({...base,message:'Tell me about Brisbane'})).json();assert.equal(result.provider,'Gemini');assert.equal(models.length,3);
-    assert.match(models[0],/gemini-2\.5-flash-lite:generateContent$/);assert.match(models[1],/gemini-2\.5-flash:generateContent$/);assert.match(models[2],/gemini-3\.5-flash-lite:generateContent$/);
-  }finally{globalThis.fetch=original;restore();}
-});
-test('a rejected primary Google key can fall through to the alternate key',async()=>{
-  const restore=environment({GEMINI_API_KEY:'invalid-test',GOOGLE_GENERATIVE_AI_API_KEY:'alternate-test'}),original=globalThis.fetch;const keys:string[]=[];
-  globalThis.fetch=async (_url,init)=>{
-    const apiKey=new Headers(init?.headers).get('x-goog-api-key')||'';keys.push(apiKey);
-    if(apiKey==='invalid-test')return Response.json({error:{message:'API key not valid',details:[{reason:'API_KEY_INVALID'}]}},{status:400});
-    return Response.json({candidates:[{content:{parts:[{text:'Brisbane is in Queensland.'}]}}]});
-  };
-  try{const result=await (await call({...base,message:'Tell me about Brisbane'})).json();assert.equal(result.provider,'Gemini');assert.deepEqual(keys,['invalid-test','alternate-test']);}
-  finally{globalThis.fetch=original;restore();}
-});
-test('invalid provider keys produce a safe diagnostic only after room verification',async()=>{
-  const restore=environment({...roomEnv,GEMINI_API_KEY:'private-test-key'}),original=globalThis.fetch;let providerCalls=0;
-  globalThis.fetch=async (input,init)=>{
-    const db=postgres(input,init);if(db)return db;
-    providerCalls++;return Response.json({error:{message:'API key not valid: private-test-key',details:[{reason:'API_KEY_INVALID'}]}},{status:400});
-  };
-  try{
-    const unauthorized=await (await call({...base,message:'show day 1'})).json();assert.equal(providerCalls,0);assert.equal(unauthorized.diagnostic,undefined);
-    const result=await (await call({...base,message:'show day 1'},roomKey)).json();
-    assert.equal(result.unavailable,true);assert.deepEqual(result.diagnostic,{provider:'Gemini',code:'credentials'});assert.match(result.reason,/credentials or project permissions/);
-    assert.ok(!JSON.stringify(result).includes('private-test-key'));assert.equal(providerCalls,1);
-  }finally{globalThis.fetch=original;restore();}
+    const result=await (await call({...base,message:'show day 1'})).json();assert.equal(result.unavailable,true);
+    assert.deepEqual(result.diagnostic,{provider:'Gemini',code:'credentials',status:400,reason:'API_KEY_INVALID'});assert.match(result.reason,/credentials or project permissions/);
+    assert.match(logs[0],/API_KEY_INVALID/);assert.match(logs[0],/400/);assert.ok(!JSON.stringify(result).includes('private-test-key'));assert.ok(!logs.join().includes('private-test-key'));
+  }finally{globalThis.fetch=original;console.warn=oldWarn;restore();}
 });

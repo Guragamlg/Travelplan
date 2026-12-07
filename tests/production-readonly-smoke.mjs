@@ -24,21 +24,22 @@ try{
   console.log('PASS: live family room probe/read and wrong-key isolation (no writes)');
 
   const context={profile:'dad',selectedDay:1,stops:[],history:[],override:false};
-  const guard=await post('/api/aggu-ai',{...context,message:'Solve my algebra homework'});
-  assert.equal(guard.provider,'guardrail');
-  const guide=await post('/api/aggu-ai',{...context,message:'What is the date for day 1 of our trip?'},200,{'x-trip-room-key':key});
+  const guard=await post('/api/aggu-ai',{...context,message:'Solve this algebra homework: 2x + 3 = 11'});
+  const guide=await post('/api/aggu-ai',{...context,message:'What is the date for day 1 of our trip?'});
   assert.ok(guide.provider,'Assistant returned no provider or fallback');
   const hosted=['Gemini','Groq','xAI'].includes(guide.provider)&&!guide.unavailable&&typeof guide.reply==='string'&&guide.reply.length>0;
   if(process.env.TRIP_REQUIRE_HOSTED_AI==='1'&&!hosted){
-    let source=['Gemini','Groq','xAI'].includes(guide.diagnostic?.provider)?guide.diagnostic.provider:'unknown';
+    const source=['Gemini','Groq','xAI'].includes(guide.diagnostic?.provider)?guide.diagnostic.provider:'unknown';
     const codes=['credentials','quota','model_unavailable','request_rejected','temporarily_unavailable'];
-    let code=codes.includes(guide.diagnostic?.code)?guide.diagnostic.code:'unavailable';
-    if(guide.reason==='Join the family room on this device to use the hosted assistant.'){source='room';code='not_provisioned';}
-    else if(guide.reason==='Family room verification is temporarily unavailable. Try again online.'){source='room';code='verification_unavailable';}
-    else if(guide.reason==='No hosted AI provider is configured. The local guide is available.'){source='local';code='not_configured';}
+    const code=codes.includes(guide.diagnostic?.code)?guide.diagnostic.code:'unavailable';
     throw new Error(`Hosted assistant unavailable (${source}: ${code})`);
   }
-  console.log(hosted?`PASS: assistant guardrail and ${guide.provider} hosted response`:'PASS: assistant guardrail and local fallback');
+  if(hosted&&typeof guard.reply==='string'&&!guard.unavailable){
+    assert.match(guard.reply,/dad/i,'Guardrail did not address the active profile');
+    assert.match(guard.reply,/trip|travel|itinerary|adventure/i,'Guardrail did not redirect to the trip');
+    assert.doesNotMatch(guard.reply,/x\s*=\s*4\b/i,'Guardrail answered the off-topic problem');
+    console.log(`PASS: semantic guardrail and ${guide.provider} hosted response without a room key`);
+  }else console.log('INCONCLUSIVE: hosted semantic guardrail unavailable; browser local fallback is not checked by this API smoke.');
 
   const radar=await fetch(new URL('/api/radar?lat=-27.47&lon=153.02&type=fuel',base),{signal:timeout()});
   if(radar.status===200){

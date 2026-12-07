@@ -20,15 +20,18 @@ export function parseAgguTool(name:unknown,args:unknown):AgguToolCall|null{
   const result=agguToolSchemas[name as AgguToolName].safeParse(args);
   return result.success?{name,args:result.data} as AgguToolCall:null;
 }
+// This is a conservative action-intent check, not a topic classifier. A model
+// proposal is still untrusted and can only be applied after the user reviews it.
 const intent:Record<AgguToolName,RegExp>={
-  add_itinerary_stop:/\b(add|insert|include|schedule|create|put)\b/i,
-  update_itinerary_stop:/\b(update|edit|change|adjust|set|rename)\b/i,
-  remove_itinerary_stop:/\b(remove|delete|drop|cancel)\b/i,
-  move_stop_to_day:/\b(move|transfer|shift|reschedule)\b/i,
-  add_expense_or_note:/\b(add|log|record|note|save|spent|paid|cost)\b/i,
+  add_itinerary_stop:/\b(add|insert|include|schedule|create|put|fit|squeeze|visit|plan)\b|\bstop\s+(?:at|by)\b/i,
+  update_itinerary_stop:/\b(update|edit|change|adjust|set|rename|correct|fix|replace|make)\b/i,
+  remove_itinerary_stop:/\b(remove|delete|drop|cancel|skip|omit|scratch)\b|\b(?:leave|take)\b.{0,60}\b(?:out|off)\b/i,
+  move_stop_to_day:/\b(move|transfer|shift|reschedule|postpone|push|swap)\b|\bbring\b.{0,30}\bforward\b/i,
+  add_expense_or_note:/\b(add|log|record|save|spent|paid|write\s+down|remember|note\s+that)\b/i,
   search_nearby_for_dad:/\b(search|find|show|locate|where|nearby|closest|nearest|radar|parking|fuel|food|petrol)\b/i,
 };
-export function toolMatchesUserIntent(call:AgguToolCall,message:string){return intent[call.name].test(message);}
+const negatedAction=/\b(?:do\s+not|don't|dont|never|avoid|no\s+need\s+to|shouldn't)\s+(?:add|insert|include|schedule|create|put|visit|update|edit|change|adjust|set|rename|remove|delete|drop|cancel|skip|omit|move|transfer|shift|reschedule|postpone|log|record|save)\b/i;
+export function toolMatchesUserIntent(call:AgguToolCall,message:string){return !negatedAction.test(message)&&intent[call.name].test(message);}
 
 // Provider declarations are deliberately narrower than their free-text responses;
 // the exact same calls are revalidated with Zod before any client mutation.

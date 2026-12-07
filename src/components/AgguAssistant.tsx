@@ -4,7 +4,8 @@ import { ArrowRight, Check, LockKeyhole, MapPin, RotateCcw, Send, Sparkles } fro
 import { days } from '@/lib/trip';
 import { allTripStops, visibleDayNotes, visibleExpenses } from '@/lib/trip-events';
 import { encodeEntryChange, encodeStopChange } from '@/lib/trip-mutations';
-import { isTripRelated, parseOverride, guardrailReply } from '@/lib/aggu-guard';
+import { parseOverride } from '@/lib/aggu-guard';
+import { agguContext } from '@/lib/aggu-context';
 import { localAggu } from '@/lib/aggu-local';
 import { parseAgguTool, toolMatchesUserIntent, type AgguToolCall } from '@/lib/aggu-schema';
 import { prepareAgguAction, type ActionPlan } from '@/lib/aggu-actions';
@@ -30,19 +31,16 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
   const [override,setOverride]=useState(false),[session,setSession]=useState<string|undefined>();
   const [pending,setPending]=useState<Pending|null>(null),[confirmCore,setConfirmCore]=useState(false),[lastUndo,setLastUndo]=useState<Undo|null>(null),[notice,setNotice]=useState('');
   const version=useRef(0),counter=useRef(0),end=useRef<HTMLDivElement>(null);
-  const profile=profileIds.includes(activeProfileId||'')?activeProfileId!:'family';
-  const stops=useMemo(()=>allTripStops(events).filter(stop=>!stop.deleted).map(stop=>({id:stop.id,day:stop.day,name:stop.name})),[events]);
-  const providerStops=useMemo(()=>{
-    const preferred=[...stops.filter(stop=>stop.day===selectedDay),...stops.filter(stop=>stop.day!==selectedDay)],limited:typeof stops=[];let bytes=0;
-    for(const stop of preferred){const size=new TextEncoder().encode(JSON.stringify(stop)).byteLength;if(limited.length>=200||bytes+size>10000)break;limited.push(stop);bytes+=size;}
-    return limited;
-  },[stops,selectedDay]);
+  const profile=profileIds.includes(activeProfileId||'')?activeProfileId!:'family',profileKey=activeProfileId||'family';
+  const travellerName=(activeProfile?.name||'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').slice(0,60);
+  const projected=useMemo(()=>allTripStops(events),[events]);
+  const stops=useMemo(()=>projected.filter(stop=>!stop.deleted),[projected]);
   useEffect(()=>{
     version.current++;setMessages([]);setPending(null);setLastUndo(null);setInput('');setBusy(false);setNotice('');
-    try{const saved=JSON.parse(sessionStorage.getItem(storageKey(profile))||'{}');setOverride(saved.override===true);setSession(typeof saved.session==='string'?saved.session:undefined);}catch{setOverride(false);setSession(undefined);}
-  },[profile]);
+    try{const saved=JSON.parse(sessionStorage.getItem(storageKey(profileKey))||'{}');setOverride(saved.override===true);setSession(typeof saved.session==='string'?saved.session:undefined);}catch{setOverride(false);setSession(undefined);}
+  },[profileKey]);
   useEffect(()=>{if(open)end.current?.scrollIntoView({block:'nearest'});},[messages,pending,open]);
-  const saveSession=(enabled:boolean,token?:string)=>{setOverride(enabled);setSession(token);try{sessionStorage.setItem(storageKey(profile),JSON.stringify({override:enabled,session:token}));}catch{/* The current tab still works. */}};
+  const saveSession=(enabled:boolean,token?:string)=>{setOverride(enabled);setSession(token);try{sessionStorage.setItem(storageKey(profileKey),JSON.stringify({override:enabled,session:token}));}catch{/* The current tab still works. */}};
   const say=(role:'assistant'|'user',text:string,provider?:string,search?:Message['search'])=>setMessages(items=>[...items,{id:++counter.current,role,text,provider,search}]);
   const prepare=async(call:AgguToolCall,run:number)=>{
     let candidate=call,locationMessage:string|undefined,suggested:Pending['suggested'];
@@ -74,26 +72,39 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
     const command=parseOverride(message);let enabled=override,token=session;
     if(command.unlock){enabled=true;saveSession(true,token);}
     const question=command.unlock?command.rest:message;
-    if(!enabled&&!isTripRelated(question)){say('assistant',guardrailReply(profile),'trip-only');setBusy(false);return;}
-    let reply='',toolCall:AgguToolCall|null=null,provider='local guide',reason='';
-    try{
-      if(!online)throw new Error('offline');
-      let key='';try{key=cloud.shareKey();}catch{/* The local guide does not require a room. */}
-      // If an override was enabled offline, re-issue it explicitly for the server.
+    let reply='',toolCall:AgguToolCall|null=null,provider='assistant',reason='',fallback=!online;
+    if(!online)reason='This device is offline.';
+    if(online)try{
+      // An override enabled while offline is explicitly re-issued for the server.
       const sent=enabled&&!token&&!command.unlock?`Agam: ${message}`:message;
-      const response=await fetch('/api/aggu-ai',{method:'POST',headers:{'Content-Type':'application/json',...(key?{'x-trip-room-key':key}:{})},body:JSON.stringify({message:sent,profile,selectedDay,stops:providerStops,override:enabled,session:token,history:messages.slice(-6).map(item=>({role:item.role,text:item.text.slice(0,600)}))})});
-      const result=await response.json();if(!response.ok)throw new Error('unavailable');
+      const trip=agguContext(projected,events,selectedDay,question);
+      const response=await fetch('/api/aggu-ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:sent,profile,travellerName,selectedDay,...trip,override:enabled,session:token,history:messages.slice(-10).map(item=>({role:item.role,text:item.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').slice(0,800)}))})});
+      let result:Record<string,any>;try{result=await response.json();}catch{throw new Error('Invalid assistant response');}
       if(run!==version.current)return;
-      if(result.override===true){enabled=true;token=typeof result.session==='string'?result.session:token;saveSession(true,token);}
-      else if(enabled&&result.override===false){enabled=false;saveSession(false);}
-      if(result.unavailable){reason=typeof result.reason==='string'?result.reason:'';throw new Error('local');}
-      reply=typeof result.reply==='string'?result.reply:'';provider=typeof result.provider==='string'?result.provider:'assistant';
-      const checked=result.toolCall?parseAgguTool(result.toolCall.name,result.toolCall.args):null;
-      if(checked&&toolMatchesUserIntent(checked,question))toolCall=checked;
+      if(!response.ok){
+        const error=typeof result?.error==='string'?result.error:'The assistant request could not be processed.';
+        if(response.status===429||response.status>=500){
+          fallback=true;const retry=response.headers.get('Retry-After');reason=response.status===429&&retry&&/^\d+$/.test(retry)?`The assistant request limit was reached. Try again in ${retry} seconds.`:error;
+        }else{reply=error;provider='request error';}
+      }else{
+        if(result.override===true){enabled=true;token=typeof result.session==='string'?result.session:token;saveSession(true,token);}
+        else if(enabled&&result.override===false){enabled=false;saveSession(false);}
+        if(result.unavailable){fallback=true;reason=typeof result.reason==='string'?result.reason:'Hosted AI is temporarily unavailable.';}
+        else{
+          reply=typeof result.reply==='string'?result.reply:'The assistant returned an empty response. Please try again.';
+          provider=typeof result.provider==='string'?result.provider:'assistant';
+          const checked=result.toolCall?parseAgguTool(result.toolCall.name,result.toolCall.args):null;
+          if(checked&&toolMatchesUserIntent(checked,question))toolCall=checked;
+          else if(result.toolCall)reply='That suggested change could not be validated. Please describe the exact change and try again.';
+        }
+      }
     }catch{
       if(run!==version.current)return;
-      if(command.unlock&&!question){reply='Override is on for this session. Ask your question, or re-lock to return to trip-only mode.';}
-      else {const local=localAggu(question,profile,selectedDay,stops,enabled);reply=local.reply;toolCall=local.toolCall||null;}
+      fallback=true;reason='The hosted assistant could not be reached. Check your connection and try again.';
+    }
+    if(fallback){
+      if(command.unlock&&!question)reply='Override is active for this session. Ask your question, or re-lock the guardrail to return to trip-only mode.';
+      else {const local=localAggu(question,profile,selectedDay,stops,enabled,events);reply=local.reply;toolCall=local.toolCall||null;}
       provider='local guide';if(reason)reply+=` ${reason}`;
     }
     if(run!==version.current)return;
@@ -140,11 +151,11 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
       setNotice(`${lastUndo.label} undone on this device. The compensating update will sync with the family room.`);say('assistant',`${lastUndo.label} undone.`,'saved locally');setLastUndo(null);
     }catch(error){setNotice(error instanceof Error?error.message:'Could not undo that change.');}
   };
-  const relock=()=>{saveSession(false);setPending(null);setNotice('Trip-only mode is back on.');say('assistant','My compass is back on the Australia trip.','trip-only');};
+  const relock=()=>{version.current++;setBusy(false);saveSession(false);setPending(null);setNotice('Trip-only mode is back on.');say('assistant','My compass is back on the Australia trip.','trip-only');};
   return <>
     <button className="aggu-launch" onClick={onOpen} aria-label="Open Aggu’s AI"><span><Sparkles size={18}/></span><b>Ask Aggu’s AI</b></button>
     {open&&<Dialog variant="aggu" title="Aggu’s AI" subtitle={`Your family trip co-pilot${activeProfile?.name?` · ${activeProfile.name}`:''}`} onClose={onClose}>
-      <div className="aggu-mode"><span className={override?'override':''}><i/> {override?'OVERRIDE ON':'TRIP-ONLY MODE'}</span>{override&&<button onClick={relock}><LockKeyhole size={13}/> Re-lock</button>}</div>
+      <div className="aggu-mode"><span className={override?'override':''}><i/> {override?'Override Active':'TRIP-ONLY MODE'}</span>{override&&<button onClick={relock}><LockKeyhole size={13}/> Re-lock Guardrail</button>}</div>
       <div className="aggu-thread" aria-live="polite" aria-label="Assistant conversation">
         {!messages.length&&<div className="aggu-welcome"><div className="aggu-welcome-icon"><Sparkles size={21}/></div><h3>A little help<br/><em>for the long way.</em></h3><p>Ask about our days, make a change or find a useful stop nearby.</p><div className="aggu-prompts"><button onClick={()=>void send(`Show day ${selectedDay}`)}>Show day {selectedDay} <ArrowRight size={13}/></button><button onClick={()=>void send('Find fuel nearby')}>Find fuel nearby <ArrowRight size={13}/></button></div></div>}
         {messages.map(message=><div key={message.id} className={`aggu-message ${message.role}`}><div className="aggu-message-meta">{message.role==='user'?'YOU':`AGGU’S AI${message.provider?` · ${message.provider.toUpperCase()}`:''}`}</div><p>{message.text}</p>{message.search&&<RadarResults result={message.search} type={message.search.type}/>}</div>)}
@@ -158,7 +169,7 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
         <div ref={end}/>
       </div>
       <form className="aggu-composer" onSubmit={event=>{event.preventDefault();void send();}}><label className="sr-only" htmlFor="aggu-input">Ask Aggu’s AI</label><textarea id="aggu-input" rows={2} maxLength={1200} value={input} onChange={event=>setInput(event.target.value)} placeholder="Ask about the trip…" onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void send();}}}/><button className="aggu-send" type="submit" disabled={!input.trim()||busy} aria-label="Send message"><Send size={17}/></button></form>
-      <p className="aggu-privacy">Trip-only is a helpful guardrail, not security. Your question, recent chat and up to 200 stop names go to a configured AI provider; don’t share secrets or private notes. <button onClick={()=>{onClose();onSync();}}>Family sync</button></p>
+      <p className="aggu-privacy">Trip-only is a helpful guardrail, not security. Your question, recent chat, current stops and shareable stop notes, day notes and expenses go to a configured AI provider. Device-only notes and the room key are not sent. Don’t share secrets. <button onClick={()=>{onClose();onSync();}}>Family sync</button></p>
       <button className="aggu-day-link" onClick={()=>{onClose();onDay(selectedDay);}}><MapPin size={13}/> Open day {selectedDay}</button>
     </Dialog>}
   </>;
