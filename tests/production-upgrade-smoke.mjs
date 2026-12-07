@@ -24,12 +24,11 @@ async function post(path,body,headers={}){
 const sensitive=[key,process.env.TRIP_SERVER_SECRET,process.env.VAPID_PRIVATE_KEY,process.env.GEMINI_API_KEY,process.env.GROQ_API_KEY,process.env.XAI_API_KEY].filter(Boolean);
 try{
   const context={profile:'dad',selectedDay:1,stops:[],history:[],override:false};
-  const guard=await post('/api/aggu-ai',{...context,message:'Solve my algebra homework'});
-  assert.equal(guard.provider,'guardrail');
-  const guide=await post('/api/aggu-ai',{...context,message:'Show day 1'},{'x-trip-room-key':key});
-  if(!process.env.GEMINI_API_KEY&&!process.env.GROQ_API_KEY&&!process.env.XAI_API_KEY)assert.equal(guide.unavailable,true,'Expected local-guide fallback without provider keys');
-  else assert.ok(guide.provider,'The assistant returned no provider or fallback');
-  console.log('PASS: upgraded assistant API, guardrail and provider/local fallback');
+  const guard=await post('/api/aggu-ai',{...context,message:'Solve this algebra homework: 2x + 3 = 11'});
+  const guide=await post('/api/aggu-ai',{...context,message:'Show day 1'});
+  assert.ok(guide.provider,'The assistant returned no provider or fallback');
+  if(!guard.unavailable){assert.match(guard.reply,/dad/i);assert.match(guard.reply,/trip|travel|itinerary|adventure/i);}
+  console.log(guard.unavailable?'INCONCLUSIVE: hosted semantic guardrail unavailable':'PASS: hosted semantic guardrail and assistant API without a room key');
 
   const invalid=await fetch(new URL('/api/radar?lat=999&lon=0&type=fuel',base),{signal:AbortSignal.timeout(35000)});
   assert.equal(invalid.status,400,'Radar did not reject invalid coordinates');

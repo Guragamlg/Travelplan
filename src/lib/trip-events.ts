@@ -101,7 +101,7 @@ export function visibleDayNotes(events:TripEvent[],day:number):TripEvent[]{
 }
 
 /** Original bookings do not change when a planning anchor is moved or removed. */
-export function currentDayAlert(day:Day,places:TripStop[]):string|undefined {
+export function currentDayAlert(day:Day,places:ReadonlyArray<{id:string}>):string|undefined {
   const hasReturn=places.some(place=>place.id==='base-6-0');
   if(day.number===6&&!hasReturn)return 'The original rental-return stop was moved or removed from this day. The actual booking is not changed by editing the planner; confirm it directly with Hertz.';
   if(day.number!==6&&hasReturn)return [day.alert,'The rental-return stop was moved in the planner only. Confirm the actual booking and branch hours directly with Hertz.'].filter(Boolean).join(' ');

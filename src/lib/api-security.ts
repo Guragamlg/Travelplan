@@ -2,13 +2,14 @@ import { createHmac } from 'node:crypto';
 import { isIP } from 'node:net';
 import { validRoomKey } from './room-key';
 
-type Route = 'room'|'push'|'nearby'|'enrich-place'|'fx'|'weather'|'map-resource'|'photon';
+type Route = 'room'|'push'|'nearby'|'enrich-place'|'fx'|'weather'|'map-resource'|'photon'|'aggu';
 type Limit = {windowMs:number;perClient:number;global:number};
 // The SQL function is authoritative in production. Keep the development fallback
 // in sync, but never present its per-process counters as distributed protection.
 const limits:Record<Route,Limit>={
   room:{windowMs:600000,perClient:300,global:3000}, push:{windowMs:600000,perClient:30,global:90},
   nearby:{windowMs:60000,perClient:12,global:30}, 'enrich-place':{windowMs:60000,perClient:12,global:30},
+  aggu:{windowMs:60000,perClient:12,global:30},
   fx:{windowMs:60000,perClient:60,global:300}, weather:{windowMs:60000,perClient:60,global:300},
   'map-resource':{windowMs:600000,perClient:4500,global:12000}, photon:{windowMs:1200,perClient:1,global:1},
 };
@@ -39,7 +40,21 @@ export function clientIdentity(request:Request){
 }
 type Bucket={hits:number;expires:number};
 const local=new Map<string,Bucket>();
+const localAgguHits=new Map<string,number[]>();
+function localAgguLimit(client:string,now:number){
+  const {windowMs,perClient,global}=limits.aggu;
+  if(localAgguHits.size>5000)for(const [key,hits] of localAgguHits)if(!hits.some(time=>time>now-windowMs))localAgguHits.delete(key);
+  const key=`client:${client}`;
+  if(localAgguHits.size>=20000&&!localAgguHits.has(key))return 1;
+  const individual=(localAgguHits.get(key)||[]).filter(time=>time>now-windowMs);
+  const all=(localAgguHits.get('*')||[]).filter(time=>time>now-windowMs);
+  localAgguHits.set(key,individual);localAgguHits.set('*',all);
+  if(individual.length>=perClient)return Math.max(1,Math.ceil((individual[0]+windowMs-now)/1000));
+  if(all.length>=global)return Math.max(1,Math.ceil((all[0]+windowMs-now)/1000));
+  individual.push(now);all.push(now);return 0;
+}
 function localLimit(route:Route,client:string,now=Date.now()){
+  if(route==='aggu')return localAgguLimit(client,now);
   const limit=limits[route];
   if(local.size>20000)for(const [key,bucket] of local)if(bucket.expires<now)local.delete(key);
   const get=(key:string)=>{let bucket=local.get(key);if(!bucket||bucket.expires<=now){bucket={hits:0,expires:now+limit.windowMs};local.set(key,bucket);}return bucket;};
@@ -52,7 +67,7 @@ function localLimit(route:Route,client:string,now=Date.now()){
   all.hits++;individual.hits++;return 0;
 }
 /** Only for isolated unit tests; this does not affect any distributed counters. */
-export function resetDevelopmentLimits(){local.clear();}
+export function resetDevelopmentLimits(){local.clear();localAgguHits.clear();}
 
 /** PostgreSQL is authoritative across all production instances. Missing or
  * unavailable production configuration fails closed; local development uses a
@@ -65,8 +80,9 @@ export async function enforceRateLimit(request:Request,route:Route):Promise<Resp
   if(validRoomKey(secret)&&config){
     try{
       const client=createHmac('sha256',secret).update(`long-way-client-v1:${clientIdentity(request)}`).digest('hex');
-      const url=new URL('/rest/v1/rpc/aus_trip_consume_limit',config.url);
-      const response=await fetch(url,{method:'POST',headers:supabaseHeaders(config.publicKey),body:JSON.stringify({p_secret:secret,p_route:route,p_client:client}),cache:'no-store',signal:AbortSignal.timeout(5000)});
+      const url=new URL(route==='aggu'?'/rest/v1/rpc/aus_trip_consume_aggu_limit':'/rest/v1/rpc/aus_trip_consume_limit',config.url);
+      const payload=route==='aggu'?{p_secret:secret,p_client:client}:{p_secret:secret,p_route:route,p_client:client};
+      const response=await fetch(url,{method:'POST',headers:supabaseHeaders(config.publicKey),body:JSON.stringify(payload),cache:'no-store',signal:AbortSignal.timeout(5000)});
       if(!response.ok)throw new Error('Rate limit unavailable');
       const value:unknown=await response.json();
       if(typeof value!=='number'||!Number.isInteger(value)||value<0||value>600)throw new Error('Invalid rate limit response');
