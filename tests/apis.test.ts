@@ -47,28 +47,35 @@ test('FX falls back to the mirror and rejects invalid data from both sources',as
   }finally{globalThis.fetch=originalFetch;}
 });
 
-test('nearby search filters unnamed results and preserves coordinates and dietary hints',async()=>{
-  globalThis.fetch=async()=>json({elements:[
+test('nearby search filters unnamed and distant results and preserves dietary hints',async()=>{
+  resetDevelopmentLimits();globalThis.fetch=async()=>json({elements:[
     {id:1,lat:-27.4,lon:153,tags:{name:'Cafe',amenity:'cafe','diet:vegetarian':'yes'}},
-    {id:2,center:{lat:-27.5,lon:153.1},tags:{name:'Market',shop:'supermarket'}},
+    {id:2,center:{lat:-27.405,lon:153.005},tags:{name:'Market',shop:'supermarket'}},
     {id:3,tags:{amenity:'restaurant'}},
+    {id:4,lat:-27.5,lon:153.1,tags:{name:'Far cafe',amenity:'cafe'}},
   ]});
-  try{const response=await nearby(req('/api/nearby?lat=-27.4&lon=153'));const body=await response.json();assert.equal(body.places.length,2);assert.deepEqual(body.places[0].dietary,['vegetarian']);assert.equal(body.places[1].lat,-27.5);}
+  try{const response=await nearby(req('/api/nearby?lat=-27.4&lon=153'));const body=await response.json();assert.equal(body.places.length,2);assert.deepEqual(body.places[0].dietary,['vegetarian']);assert.equal(body.places[1].lat,-27.405);}
   finally{globalThis.fetch=originalFetch;}
 });
 
-test('nearby search falls back to a bounded Photon restaurant query when Overpass is unavailable',async()=>{
-  const requests:string[]=[];
+test('nearby search falls back to bounded Photon food categories when Overpass is unavailable',async()=>{
+  resetDevelopmentLimits();const requests:string[]=[];
   globalThis.fetch=async input=>{
     const url=String(input);requests.push(url);
-    if(url.includes('overpass-api.de'))throw new Error('service unavailable');
-    return json({features:[{properties:{osm_id:42,name:'Family Cafe',osm_value:'restaurant',street:'Mary St',city:'Brisbane'},geometry:{coordinates:[153.02,-27.47]}},{properties:{osm_id:43,name:'Missing location'},geometry:{coordinates:['invalid',-27.47]}}]});
+    if(url.includes('overpass.private.coffee'))throw new Error('service unavailable');
+    return json({features:[
+      {properties:{osm_id:42,name:'Family Cafe',osm_key:'amenity',osm_value:'cafe',street:'Mary St',city:'Brisbane'},geometry:{coordinates:[153.02,-27.47]}},
+      {properties:{osm_id:43,name:'Missing location',osm_key:'amenity',osm_value:'restaurant'},geometry:{coordinates:['invalid',-27.47]}},
+      {properties:{osm_id:44,name:'Unrelated',osm_key:'shop',osm_value:'clothes'},geometry:{coordinates:[153.02,-27.47]}},
+    ]});
   };
   try{
-    const response=await nearby(req('/api/nearby?lat=-27.47&lon=153.02'));const body=await response.json();
+    const response=await nearby(req('/api/nearby?lat=-27.474321&lon=153.023456'));const body=await response.json();
     assert.equal(response.status,200);assert.equal(body.source,'Photon fallback');assert.equal(body.places.length,1);
-    assert.equal(body.places[0].type,'restaurant');assert.deepEqual(body.places[0].dietary,[]);assert.equal(body.places[0].lat,-27.47);
-    assert.ok(new URL(requests[1]).searchParams.has('bbox'));assert.equal(new URL(requests[1]).hostname,'photon.komoot.io');
+    assert.equal(body.places[0].type,'cafe');assert.deepEqual(body.places[0].dietary,[]);assert.equal(body.places[0].lat,-27.47);
+    const photon=new URL(requests[1]);assert.equal(photon.hostname,'photon.komoot.io');assert.equal(photon.pathname,'/reverse');
+    assert.equal(photon.searchParams.get('lat'),'-27.47');assert.equal(photon.searchParams.get('lon'),'153.02');assert.equal(photon.searchParams.get('radius'),'2.5');
+    assert.deepEqual(photon.searchParams.getAll('osm_tag'),['amenity:restaurant','amenity:cafe','amenity:fast_food','shop:supermarket']);
     resetDevelopmentLimits();globalThis.fetch=async()=>{throw new Error('offline');};assert.equal((await nearby(req('/api/nearby?lat=-27.47&lon=153.02'))).status,503);
   }finally{globalThis.fetch=originalFetch;}
 });

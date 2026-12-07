@@ -21,11 +21,14 @@ async function ask(page,text){const input=page.getByLabel('Ask Aggu’s AI');awa
 async function apply(page){await page.getByRole('button',{name:'Apply change'}).waitFor();await page.getByRole('button',{name:'Apply change'}).click();await page.getByText(/saved on this device\./i).last().waitFor();}
 async function switchProfile(page,name){await page.getByRole('button',{name:'Settings: switch profile and preferences'}).click();await page.getByRole('button',{name:/Switch profile/}).click();await page.locator('.profile-picker').getByRole('button',{name:new RegExp(name)}).click();await page.getByRole('button',{name:'Close',exact:true}).click();}
 try{
-  const {c,page}=await context('dad',{viewport:{width:1440,height:900}});
+  const {c,page}=await context('dad',{viewport:{width:1440,height:900},geolocation:{latitude:-27.474321,longitude:153.023456},permissions:['geolocation']});
   assert.match(await page.locator('#profile-heading').textContent(),/Dad/);
   await page.getByRole('heading',{name:/Fuel & parking/}).waitFor();assert.equal(await page.locator('#mom-private-notes').count(),0);
   await page.screenshot({path:'.arena/screenshots/dad-desktop.png',fullPage:true});
-  await page.getByRole('button',{name:'Search nearby'}).click();await page.getByText('Test fuel',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Use my location'}).click();await page.getByText(/Approximate location selected/).waitFor();
+  const [radarRequest]=await Promise.all([page.waitForRequest(request=>new URL(request.url()).pathname==='/api/radar'),page.getByRole('button',{name:'Search nearby'}).click()]);
+  const radarUrl=new URL(radarRequest.url());assert.equal(radarUrl.searchParams.get('lat'),'-27.47');assert.equal(radarUrl.searchParams.get('lon'),'153.02');
+  await page.getByText('Test fuel',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Parking',exact:true}).click();await page.getByRole('button',{name:'Search nearby'}).click();await page.getByText('Test car park',{exact:true}).waitFor();await page.getByText(/clearance/i).first().waitFor();
   await page.getByRole('button',{name:'Aggu’s AI',exact:true}).click();await page.getByRole('dialog',{name:'Aggu’s AI'}).waitFor();
   await page.screenshot({path:'.arena/screenshots/aggu-desktop.png'});

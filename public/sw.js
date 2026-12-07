@@ -1,5 +1,5 @@
 /* Save the application shell and licensed photographs before leaving Wi-Fi. */
-const CACHE = 'long-way-shell-v8';
+const CACHE = 'long-way-shell-v9';
 const WIKI_CACHE = 'long-way-wiki-v1';
 const CORE = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
   '/photos/coast.webp','/photos/sydney.webp','/photos/brisbane.webp','/photos/mountains.webp','/photos/byron.webp','/photos/fireworks.webp','/photos/koala.webp','/photos/kangaroo.webp','/photos/dunes.webp',
