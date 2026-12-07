@@ -2,18 +2,18 @@
 import { useState } from 'react';
 import { ArrowUpRight, LocateFixed, MapPin, Search } from 'lucide-react';
 import { days, mapsUrl } from '@/lib/trip';
-import type { RadarPlace, RadarType } from '@/lib/radar';
+import { approximateSearchLocation, type RadarPlace, type RadarType } from '@/lib/radar';
 import { useTrip } from './TripContext';
 
 type Result={places:RadarPlace[];source?:string;attribution?:string};
 export function RadarResults({result,type}:{result:Result;type:RadarType}){
   return <div className="radar-results">{result.places.length?result.places.map(place=><article className="radar-result" key={place.id}>
-    <div><strong>{place.name}</strong><p>{[place.brand&&place.brand!==place.name?place.brand:'',`${place.distanceKm.toFixed(1)} km`,place.address].filter(Boolean).join(' · ')}</p>
+    <div><strong>{place.name}</strong><p>{[place.brand&&place.brand!==place.name?place.brand:'',`~${place.distanceKm.toFixed(1)} km`,place.address].filter(Boolean).join(' · ')}</p>
       {type==='parking'&&<small>OSM tags: {place.charge||'rate unknown'} · {place.height?`height ${place.height}`:'clearance unknown'} · {place.fee?`fee: ${place.fee}`:'fee status unknown'}</small>}
       {type==='fuel'&&<small>91 / E10 / diesel prices unavailable · verify fuel grades and prices.</small>}
       {type==='food'&&<small>{place.dietary?.length?`OSM suggests ${place.dietary.join(' / ')}; verify directly.`:'Dietary details, prices and opening hours not verified.'}</small>}
     </div><a href={mapsUrl(place.name,[place.lat,place.lon])} target="_blank" rel="noreferrer" aria-label={`Open ${place.name} in Maps`}><ArrowUpRight size={16}/></a>
-  </article>):<p className="form-help">No matching named places were found within 5 km. Try another area or search term.</p>}
+  </article>):<p className="form-help">No matches in the returned nearby places. Data may be incomplete; try another area or check a map.</p>}
   <p className="radar-attribution">{result.source||'OpenStreetMap'} · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>. Community data may be incomplete or out of date; check directly.</p></div>;
 }
 export function NearbyRadar({day,allowed=['fuel','parking'],initialType='fuel'}:{day:number;allowed?:RadarType[];initialType?:RadarType}){
@@ -27,7 +27,7 @@ export function NearbyRadar({day,allowed=['fuel','parking'],initialType='fuel'}:
     navigator.geolocation.getCurrentPosition(position=>{
       const {latitude,longitude}=position.coords;
       if(latitude < -45||latitude > -10||longitude < 110||longitude > 155){setStatus('Current-location search is available within Australia. Choose a trip day instead.');return;}
-      setLocation([latitude,longitude]);setResult(null);setStatus('Current location selected. Search to send these coordinates to the nearby service.');
+      setLocation(approximateSearchLocation(latitude,longitude));setResult(null);setStatus('Approximate location selected. Search to send this rounded area to the nearby service.');
     },()=>setStatus('Location was not available. Choose a trip day instead.'),{enableHighAccuracy:false,timeout:10000,maximumAge:120000});
   };
   const search=async()=>{
@@ -45,7 +45,7 @@ export function NearbyRadar({day,allowed=['fuel','parking'],initialType='fuel'}:
     {allowed.length>1&&<div className="radar-tabs" aria-label="Nearby search type">{allowed.map(item=><button key={item} className={item===type?'active':''} aria-pressed={item===type} onClick={()=>{setType(item);setResult(null);setStatus('');}}>{item==='fuel'?'Fuel':item==='parking'?'Parking':'Food'}</button>)}</div>}
     <div className="radar-location"><label>SEARCH AROUND<select aria-label="Search around trip day" value={selectedDay} onChange={event=>{setSelectedDay(Number(event.target.value));setLocation(null);setResult(null);setStatus('');}}>{days.map(item=><option value={item.number} key={item.number}>Day {item.number} · {item.location}</option>)}</select></label><button type="button" className={`radar-locate ${location?'active':''}`} onClick={useLocation}><LocateFixed size={15}/> {location?'Current location selected':'Use my location'}</button></div>
     <div className="radar-search"><div><Search size={15}/><input aria-label={`Filter nearby ${type}`} value={query} maxLength={80} onChange={event=>setQuery(event.target.value)} placeholder="Name or brand, optional" onKeyDown={event=>{if(event.key==='Enter')void search();}}/></div><button type="button" className="btn btn-primary" onClick={()=>void search()} disabled={!online||busy}>{busy?'Searching…':'Search nearby'}</button></div>
-    <p className="radar-context"><MapPin size={13}/> {location?'Your selected current location':`Day ${selectedDay} · ${selected.location}`} · up to 5 km. Coordinates are sent to OpenStreetMap providers on search.</p>
+    <p className="radar-context"><MapPin size={13}/><span>{location?'Your approximate location':`Day ${selectedDay} · ${selected.location}`} · up to 5 km. The search area is rounded to about 1 km and sent to <a href="https://overpass.private.coffee/" target="_blank" rel="noreferrer">Private.coffee</a> and, if needed, <a href="https://photon.komoot.io/" target="_blank" rel="noreferrer">Photon</a> on search.</span></p>
     {status&&<p className="form-help radar-status" role="status">{status}</p>}{!online&&<p className="form-help">Nearby search needs a connection. Saved itinerary and notes remain available offline.</p>}
     {result&&<RadarResults result={result} type={type}/>}
     {type==='fuel'&&<p className="radar-provider">Live pump prices are not connected. Compare <a href="https://petrolspy.com.au/" target="_blank" rel="noreferrer">Petrol Spy <ArrowUpRight size={11}/></a> or <a href="https://www.fuelcheck.nsw.gov.au/" target="_blank" rel="noreferrer">NSW FuelCheck <ArrowUpRight size={11}/></a> before filling up.</p>}

@@ -85,7 +85,7 @@ export function Itinerary({selected, onSelect, initialFree = false}:{selected:nu
     try {
       const response = await fetch(`/api/nearby?lat=${day.coordinates[0]}&lon=${day.coordinates[1]}`); const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not load nearby places.');
-      setNearby(data.places); setNearbyStatus(data.places.length ? '' : 'No named places found nearby.');
+      setNearby(data.places); setNearbyStatus(data.places.length ? '' : 'No matches in nearby results. Data may be incomplete; try a map.');
     } catch (error) {setNearbyStatus(error instanceof Error ? error.message : 'Nearby search unavailable.');}
   };
   return <div className="content-wrap inner-page itinerary-page">

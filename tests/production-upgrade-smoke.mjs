@@ -34,7 +34,7 @@ try{
   const invalid=await fetch(new URL('/api/radar?lat=999&lon=0&type=fuel',base),{signal:AbortSignal.timeout(35000)});
   assert.equal(invalid.status,400,'Radar did not reject invalid coordinates');
   const radar=await fetch(new URL('/api/radar?lat=-27.47&lon=153.02&type=fuel',base),{signal:AbortSignal.timeout(35000)});
-  if(radar.status===200){const data=await radar.json();assert.ok(Array.isArray(data.places));assert.equal(data.pricesAvailable,false);console.log('PASS: live radar returned OpenStreetMap places without invented prices');}
+  if(radar.status===200){const data=await radar.json();assert.ok(Array.isArray(data.places));assert.equal(data.pricesAvailable,false);console.log(data.places.length?`PASS: live radar returned ${data.places.length} OpenStreetMap places without invented prices`:'INCONCLUSIVE: live radar returned no places; provider coverage may be incomplete');}
   else if([429,503].includes(radar.status))console.log(`UNAVAILABLE: live nearby provider returned HTTP ${radar.status}`);
   else throw new Error(`Radar returned unexpected HTTP ${radar.status}`);
 
