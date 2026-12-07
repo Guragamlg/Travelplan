@@ -1,11 +1,27 @@
 import { NextResponse } from 'next/server';
-export async function GET() {
-  try {
-    // Frankfurter does not publish AED; its live AUD/USD rate is converted using the AED/USD peg.
-    const response = await fetch('https://api.frankfurter.app/latest?from=AUD&to=USD', {next:{revalidate:3600}, signal:AbortSignal.timeout(6000)});
-    if (!response.ok) throw new Error('Rate unavailable');
-    const body = await response.json();
-    if (!Number.isFinite(body.rates?.USD)) throw new Error('Invalid rate');
-    return NextResponse.json({ rate:body.rates.USD * 3.6725, date:body.date, note:'Indicative AUD/AED via Frankfurter AUD/USD and the AED/USD peg; provider and card rates may differ.' });
-  } catch { return NextResponse.json({error:'Live exchange rate unavailable.'},{status:503}); }
+import { enforceRateLimit, readLimitedResponseJson } from '@/lib/api-security';
+export const dynamic='force-dynamic';
+
+// Community-maintained, daily indicative rates. The project publishes the dataset
+// under CC0 and recommends a mirror if its primary CDN is unavailable.
+const sources=[
+  'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/aud.json',
+  'https://latest.currency-api.pages.dev/v1/currencies/aud.json',
+];
+
+export async function GET(request:Request) {
+  const blocked=await enforceRateLimit(request,'fx');if(blocked)return blocked;
+  for(const url of sources){
+    try {
+      const response=await fetch(url,{next:{revalidate:3600},signal:AbortSignal.timeout(4000)});
+      if(!response.ok)continue;
+      const body=await readLimitedResponseJson(response);
+      const date=body.date,rate=body.aud?.aed;
+      if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||
+        !Number.isFinite(Date.parse(`${date}T00:00:00Z`))||new Date(`${date}T00:00:00Z`).toISOString().slice(0,10)!==date||
+        typeof rate!=='number'||!Number.isFinite(rate)||rate<=0||rate>=100)continue;
+      return NextResponse.json({rate,date,source:'Fawaz Ahmed exchange-api',fallback:false,note:'Daily indicative rate; bank and card rates may differ.'});
+    } catch { /* Try the independent mirror. */ }
+  }
+  return NextResponse.json({error:'Daily exchange rate unavailable.'},{status:503});
 }

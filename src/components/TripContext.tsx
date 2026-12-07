@@ -53,6 +53,8 @@ export function TripProvider({ children }: {children: React.ReactNode}) {
     if (!validEvent(event)) throw new Error('The update contains invalid data.');
     const next = mergeEvents(eventsRef.current, [event]);
     eventsRef.current = next; setEvents(next); persist([event]);
+    // Only locally-created events enter the notification outbox; QR/cloud imports do not.
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('longway:created', {detail:event}));
     return event;
   }, [persist]);
   const importEvents = useCallback((incoming: TripEvent[]) => {

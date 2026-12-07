@@ -8,7 +8,9 @@
     "start": "next start --hostname 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "test:browser": "node tests/browser-smoke.mjs"
+    "test:browser": "node tests/browser-smoke.mjs",
+    "test:browser:map": "node tests/browser-map.mjs",
+    "test:browser:cloud": "node tests/browser-cloud.mjs"
   },
   "dependencies": {
     "@fontsource/instrument-serif": "^5.2.8",
@@ -20,23 +22,27 @@
     "framer-motion": "^12.23.24",
     "jspdf": "^4.2.1",
     "jsqr": "^1.4.0",
-    "leaflet": "^1.9.4",
     "lucide-react": "^0.468.0",
     "lz-string": "^1.5.0",
+    "maplibre-gl": "5.24.1",
     "next": "^15.5.29",
+    "qrcode": "1.5.4",
     "qrcode.react": "^4.2.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
-    "react-leaflet": "^5.0.0",
-    "tailwind-merge": "^3.3.1"
+    "tailwind-merge": "^3.3.1",
+    "web-push": "3.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
+    "@maplibre/geojson-vt": "6.3.3",
+    "@maplibre/vt-pbf": "4.3.3",
     "@tailwindcss/postcss": "^4.1.17",
-    "@types/leaflet": "^1.9.20",
     "@types/node": "^22.18.0",
+    "@types/qrcode": "1.5.6",
     "@types/react": "^19.1.16",
     "@types/react-dom": "^19.1.9",
+    "@types/web-push": "3.6.4",
     "fake-indexeddb": "^6.2.9",
     "playwright-core": "^1.65.2",
     "tailwindcss": "^4.1.17",

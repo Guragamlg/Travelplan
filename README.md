@@ -1,70 +1,85 @@
 # The Long Way
 
-An offline-first family guide for the Brisbane–Sydney road trip, **14 December 2026 to 5 January 2027**. The Next.js PWA includes the 23-day plan, route overview, local notes and expenses, family pings, photo credits, PDF and calendar exports, offline QR exchange, and an optional private cloud room.
+An offline-first family guide for the Brisbane–Sydney road trip, **14 December 2026–5 January 2027**. Day 1 is 14 December. The Next.js PWA includes the 23-day itinerary, family profiles and preferences, a budget, shared edits and checklists, family pings, practical travel notes, optional family sync and alerts, regional maps, and PDF/calendar exports.
 
-## Use it on the road
+## Before leaving Wi-Fi
 
-1. Open the HTTPS app on **each phone while online**. Install it from the browser menu (on iPhone: Share → Add to Home Screen).
-2. Open the connection-status button and wait for **Guide saved offline**. Leave the app open until that message appears. Try airplane mode and reopen it before leaving Wi-Fi.
-3. The itinerary, bundled photos, schematic route, saved changes, PDF and calendar exports work offline. The live map and directions, weather, currency conversion, nearby search, place lookup, email sign-in and cloud sync require internet. Previously opened Wikimedia thumbnails may be cached, but are not guaranteed offline.
-4. Calendar exports are all-day events with a suggested alert 12 hours beforehand. Calendar applications and device settings control whether alerts actually fire. The in-app chime only runs while the app remains open.
+1. Open the HTTPS app on **each phone**, then install it from the browser menu (iPhone: Share → Add to Home Screen). Pick a profile; the picker is a label and preference, **not authentication**.
+2. Open the connection-status button and wait for **Guide saved offline**. Reopen the installed app in airplane mode to verify the guide, photographs and local changes. Browser storage can be cleared or evicted; it is not a backup.
+3. In **Route**, explicitly save each desired map region separately. The saved area is a planning map to zoom 12, not turn-by-turn navigation. It may omit some labels, can be evicted by the browser, and covers only the selected area. Test each on the actual phone in airplane mode. The schematic route and NSW rest-stop list do not need map downloads.
+4. Check bookings, road conditions, rest-area access, facilities and holiday opening hours shortly before travelling. The rest-stop list is a selected snapshot, not a guarantee of current access. Follow signs and current navigation, not the illustrative lines.
 
-**Offline QR:** open connection settings → Offline QR on both phones, scan every page, then reverse the direction. Large updates can be split into several parts; keep the receiving dialog open until all parts are scanned. Codes are not authenticated or encrypted, so exchange only with people you trust. Scanning many pages may take time.
+The map uses OpenFreeMap / OpenMapTiles and © OpenStreetMap contributors. Liberty is derived from OSM Liberty / Mapbox Open Styles; the Dark style credits MapTiler / OpenMapTiles and CartoDB Basemaps by Stamen and Paul Norman (CC BY 3.0). Each individually requested regional download is bounded to 3,000 tiles and 49 MB, with sequential requests and an app-identifying User-Agent through the map proxy. A browser with Web Locks is required to prevent concurrent downloads in its tabs. The map's saved style, tile metadata and tiles are kept as a coherent snapshot; missing resources are not silently replaced with a newer version. Provider availability, terms and device storage can change.
 
-**Local hotspot:** connect both devices to the same Wi-Fi or personal hotspot and exchange the WebRTC offer and answer. Local text and short voice notes are session-only; no signalling server is used. Hotspot isolation, device/browser policies, microphone permissions, and differences between iOS and Android can prevent a connection. Test the actual phones beforehand. This is not Bluetooth, a mesh network, or a substitute for emergency communications.
+The master PDF contains the itinerary and shared edits but is **not** a backup of pings, expenses or private fields. Calendar exports contain all-day day plans; the 19 December rental-return event is timed at 10:00 Brisbane time with a 09:15 reminder. Calendar apps and OS settings control delivery. The in-app chime works only while the app remains open.
+
+**Offline QR:** in connection settings → Offline QR, scan every page on the other phone, then reverse direction. Keep the dialog open while receiving parts of a large update. QR images are decoded on the device. Codes contain shareable updates and are not authenticated or encrypted: exchange only with trusted people.
+
+**Local hotspot:** connect both phones to the same Wi-Fi or personal hotspot and exchange the WebRTC offer and answer. Local text and short voice notes are session-only. Hotspot isolation, permissions and iOS/Android browser policies can prevent a connection. Test the actual phones; this is not Bluetooth, a mesh network or an emergency service.
 
 ## Privacy and storage
 
-- This is a public code repository and the default itinerary is public. The exact home address is intentionally absent. The optional address field under **Our family** is stored only in that browser's local storage and is excluded from QR, cloud and exported itinerary data. It is not encrypted; anyone with access to that browser profile can read it.
-- Notes, added stops, family edits, pings and expenses are stored locally in IndexedDB, with localStorage fallback. They are shared only when a user exchanges QR codes or connects a cloud room. Same-origin tabs in the same browser can share saved updates. Avoid entering sensitive data into a shareable update.
-- Browser storage can be cleared, evicted or blocked, especially in private browsing. Clearing site data removes local edits and the private address. If a save warning appears, keep the tab open and share the updates to a trusted phone before closing it. The master PDF is an itinerary, **not a backup of family pings or expenses**.
-- Online place lookup sends the entered place name to OpenStreetMap Nominatim and Wikipedia; nearby searches send the selected itinerary coordinates to Overpass/OpenStreetMap, with a bounded Nominatim restaurant search as a fallback. Weather coordinates go to Open-Meteo; exchange rates come from Frankfurter. Map links open Google Maps, and live tiles use OpenStreetMap. These services have their own policies and availability.
-- Trip details, access, fees, park alerts and holiday hours change. Check the linked official sources and bookings shortly before travel. Images are labelled by their actual or illustrative subject; credits and source links are in the field guide.
+- The repository and default itinerary are public. The optional exact family-home address is stored only in the current browser, excluded from QR, cloud updates, PDF/calendar exports and Maps links. The home-base link opens the suburb only. Local storage is not encrypted; anyone using that browser can see the address.
+- Notes, itinerary changes, pings, roster/status changes, expenses and shared checklist ticks are stored locally and may be shared via QR or the family room. Document checklist ticks and device preferences remain local. Do not put addresses, passport details, medical documents or other secrets in shareable updates.
+- Clearing site data deletes local history, saved maps, preferences and the private address. A blocked/full storage warning means changes may not persist. Preserve unsynced updates on a trusted phone before clearing data. Preview and production URLs have separate storage.
+- Online place lookup sends entered place names to Photon/OpenStreetMap and Wikipedia. Nearby searches send selected itinerary coordinates to Overpass/OpenStreetMap, falling back to a bounded Photon query. Photon is a public demonstration service with no availability guarantee; extensive usage may be throttled. Weather uses Open-Meteo; daily indicative exchange rates use the community [exchange-api](https://github.com/fawazahmed0/exchange-api) via jsDelivr or its Cloudflare Pages mirror. The map proxy requests OpenFreeMap resources; Maps links open Google Maps. These services have their own policies and availability.
+- Push alerts are optional and may be delayed, missed or repeated; ping text can appear on a lock screen. On iOS/iPadOS, install and open the Home Screen app before requesting permission. The OS and push service control actual delivery, sound and presentation.
 
-## Run locally
+## Run and test locally
 
 Use Node.js 22 and npm:
 
 ```sh
 npm ci
 npm run dev
-```
-
-Open the shown URL. Cloud sync is optional and is disabled unless the two public Supabase variables in `.env.example` are provided. A production build is:
-
-```sh
+# In another terminal:
 npm run typecheck
 npm test
 npm run build
 npm run start
 ```
 
-`npm test` includes an isolated PostgreSQL/RLS test using PGlite; it does not stand in for testing a real Supabase deployment. For the optional two-context browser smoke test, start the production server first, then point to an installed Chromium:
+The normal server binds to `0.0.0.0`. Cloud sync and production APIs require the public and server-only values shown in `.env.example`. Never expose the family key, server secret or VAPID private key in a public variable. No Supabase service-role key is needed. Rebuild after changing `NEXT_PUBLIC_*` variables.
+
+`npm test` includes isolated PGlite policy/capacity tests and mocked API tests; they are not a live Supabase test. With a production server running and Chromium installed:
 
 ```sh
 CHROMIUM_PATH="$(command -v chromium)" npm run test:browser
-# Optional for a different running server: BASE_URL=https://your-app.example
+CHROMIUM_PATH="$(command -v chromium)" npm run test:browser:map
+# For a server on another port, also set BASE_URL=http://127.0.0.1:PORT
 ```
 
-The smoke test uses separate browser contexts and mocked online providers; it checks the offline shell, edits, same-browser tabs, QR encoding/decoding, private-address isolation, exports, map failure handling and local WebRTC text/voice. Real-device camera, hotspot and operating-system behaviour still need a hands-on test.
+The browser smoke covers offline shell/upgrade, profiles, exports, QR, private-address isolation, map failure handling and local WebRTC text/voice. The map test uses pinned provider style/sprite/glyph fixtures and **synthetic** vector tiles to exercise a download, cross-tab lock, both styles and offline reopening; it does not verify the live map provider. `npm run test:browser:cloud` runs a mocked two-browser sync/push test against a separate server built or started with `NEXT_PUBLIC_SUPABASE_URL=https://stub.example` and `NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_test` (use `BASE_URL` to select that server). Use an isolated `NEXT_DIST_DIR`, such as `.arena/next-cloud-test`, if another Next server/build is running.
 
-## Optional private cloud room
+## Family room: administrator setup
 
-The hosted Supabase backend is **not configured by default**. To enable it without touching unrelated projects:
+A strong **random 256-bit family key** is the capability: anyone holding it can read and edit the room. There are no individual accounts or per-person revocation, and shared contents are **not end-to-end encrypted**. Give the key only to trusted family through a private channel; never put it in a URL, source control or public issue. The independent server secret must never be given to a client.
 
-1. Provision a dedicated Supabase project. Apply `supabase/migrations/202612060001_long_way_private_sync.sql` in that project's SQL editor or migration workflow. It sets up Auth-backed membership, row-level security, immutable room events and Realtime publication.
-2. Enable email authentication. Set the Supabase Auth site URL and allowed redirects to the app's actual HTTPS origin; configure an appropriate email provider and delivery limits for the family. Test magic links on the intended domains and devices.
-3. Copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to that project's **publishable** URL/key. These values are deliberately public in browser code. Never put a service-role or secret key in the app. Rebuild after changing `NEXT_PUBLIC_*` variables.
-4. In connection settings → Online sync, sign in, create a room, and share its invitation code privately. Other members sign in with their own emails and join using that code. Joining uploads the phone's existing shareable history to the room. The owner can replace a lost or exposed invitation; the old code stops working, but existing members retain access.
+1. Generate two distinct 32-byte random hexadecimal strings: a family key and a server secret. Generate a fresh P-256 VAPID pair with `npx web-push generate-vapid-keys`. Securely retain the family key for the three phones; keep the server secret and VAPID private key private. Compute the SHA-256 UTF-8 fingerprints of each hexadecimal string locally.
+2. After checking for name collisions and obtaining project permission, apply `supabase/aus_trip_schema.sql` as an administrator. It creates the six `aus_trip_*` family tables, two private `aus_trip_*` rate/config tables and their policies, functions and constraints. It adds **only the six family tables** to the existing `supabase_realtime` publication and does not change existing tables or Auth settings. `supabase/migrations/202612060001_long_way_private_sync.sql` belongs to a superseded dedicated-project design; do not apply it to the shared project.
+3. Provision the server-secret fingerprint and one family-key fingerprint as an administrator (substitute fingerprints, **not raw secrets**):
 
-Cloud event contents are stored in the Supabase database; they are **not end-to-end encrypted**. Row-level security restricts reads and inserts to authenticated room members, but anyone who obtains a working invitation can join. Disconnecting or signing out does not revoke server membership. Removing a member requires an administrator to manage the dedicated project.
+```sql
+insert into public.aus_trip_server_config (server_secret_hash)
+values ('REPLACE_WITH_SERVER_SECRET_SHA256');
+insert into public.aus_trip_itinerary (room_id, id, payload)
+values ('REPLACE_WITH_FAMILY_KEY_SHA256', 'longway-room-marker-v1',
+  jsonb_build_object('id','longway-room-marker-v1','kind','note',
+    'createdAt',to_char(now() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+    'data',jsonb_build_object('day',1,'target','__room_marker__','note','')));
+```
 
-To prevent one room's local history from silently being uploaded to a different room, a browser profile is bound to its first room. Reconnect to that room, or use a separate browser profile for another group. To reset the binding, first preserve unsynced updates on a trusted phone, close **all** app tabs, and clear all site data before reopening; this also deletes the private address and local history. Bringing old updates into a new room will share those updates with that room. Local storage errors or conflicting bindings disable cloud sync rather than guessing.
+4. Apply `supabase/aus_trip_itinerary_seed.sql` in the same project. It inserts the 23 **complete public baseline days** beneath the marker. Regenerate it with `npx tsx scripts/generate-trip-seed.ts` when deliberately changing the bundled plan. The UI and PDF use the bundled baseline plus shared edit events; seed rows are not sent as editable events and do not create duplicate stops. Keep the seed and bundled data in sync.
+5. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `FAMILY_ROOM_KEY`, `TRIP_SERVER_SECRET`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` on **this app's project only**, then rebuild/redeploy. `TRIP_SERVER_SECRET` and `FAMILY_ROOM_KEY` are server-only; never prefix them with `NEXT_PUBLIC_`. The API compares the room key server-side, then uses both private headers for Supabase RLS. Public PostgREST requests with the family key alone cannot bypass the API. No Supabase service-role key is used.
+6. Each family member joins with the **family key**, which uploads that browser's existing shareable history. Room storage is capped at 1,000 rows per event table (including baseline and marker) and 50 push subscriptions. An administrator must migrate the room if its key is lost/exposed; individual holders cannot be revoked. A VAPID rotation requires each device to opt in to push again.
+7. Test real PostgREST isolation, two-device reconciliation, Realtime Broadcast/polling and push on the intended devices. The published tables' RLS requires headers that Realtime Postgres Changes cannot provide. The app therefore uses a secret-derived Broadcast topic for **content-free** wake-up hints, and its key-checked API for all actual data; polling is the fallback. A disconnected device can leave an expired push subscription behind.
 
-The SQL policies have been exercised in an isolated PostgreSQL test, but real Supabase Auth, Realtime, delivery, recovery and cross-device synchronization must be integration-tested in the provisioned project before relying on them.
+The local event store is bound to the first room it joins to avoid accidentally uploading one family's history to another. To change rooms, preserve unsynced updates on a trusted device, close **all** app tabs and clear site data before reopening. This also deletes the private address and local history; importing old history into another room shares it with that room.
 
-## Deployment
+## Deployment safeguards
 
-Deploy as a Next.js app on an HTTPS-capable host such as a dedicated Vercel project. Use the repository root and the default `npm ci` / `npm run build` commands. If enabling cloud sync, configure the two public Supabase variables in that project and redeploy; update Supabase's allowed auth redirects for the final production origin. Preview URLs and the production URL are separate browser origins and therefore do **not** share local storage or offline caches.
+Deploy the Next.js app over HTTPS. All seven API endpoints use an independent server-secret-authorised, fixed-window PostgreSQL limiter with per-client and global caps shared between instances. Client IPs are HMACed before storage; Vercel's overwritten `x-vercel-forwarded-for` is trusted only on Vercel. Outside Vercel all clients share a bucket rather than trusting arbitrary forwarded headers. The Photon fallback and enrichment share a 1.2-second global spacing. Stale limiter rows are cleaned opportunistically; direct clients cannot read or mutate them. A per-instance burst/concurrency limit is an additional safeguard, **not** a distributed boundary. If PostgreSQL or the limiter is missing/unavailable in production, APIs fail closed with 503; local development without server configuration uses a per-process fallback only. These controls reduce abuse but do not replace a network-edge WAF during a large distributed attack.
 
-The service worker version and its precache list live in `public/sw.js`; bump the version and retest offline behaviour when changing the shell or bundled assets. No unrelated Vercel or Supabase project needs to be modified.
+The map proxy also restricts upstream hosts, resource formats and the trip corridor. Each user-initiated download is bounded by the client workflow; a hostile caller is controlled by the distributed/global request limits, not by the client limits. The service worker and its precache version live in `public/sw.js`; bump and retest the shell whenever published assets change.
+
+Real iOS/Android camera, hotspot, offline-map, calendar and push behaviour still requires hands-on testing. Do not describe mocked or PGlite tests as live-service verification.

@@ -1,5 +1,5 @@
 /* Save the application shell and licensed photographs before leaving Wi-Fi. */
-const CACHE = 'long-way-shell-v5';
+const CACHE = 'long-way-shell-v7';
 const WIKI_CACHE = 'long-way-wiki-v1';
 const CORE = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
   '/photos/coast.webp','/photos/sydney.webp','/photos/brisbane.webp','/photos/mountains.webp','/photos/byron.webp','/photos/fireworks.webp','/photos/koala.webp','/photos/kangaroo.webp','/photos/dunes.webp',
@@ -32,7 +32,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   // An optional Wikipedia thumbnail for a family-added place is cached only after it has loaded.
   // Bound the cache and fall back to the bundled regional photo if it was never loaded.
-  if (url.protocol === 'https:' && url.hostname === 'upload.wikimedia.org' && request.destination === 'image') {
+  if (url.protocol === 'https:' && (url.hostname === 'upload.wikimedia.org' || url.hostname === 'thumb.wikimedia.org') && request.destination === 'image') {
     event.respondWith((async () => {
       const cache = await caches.open(WIKI_CACHE);
       const cached = await cache.match(request);
@@ -42,6 +42,24 @@ self.addEventListener('fetch', event => {
         try { await cache.put(request, response.clone()); const keys = await cache.keys(); if (keys.length > 40) await cache.delete(keys[0]); } catch { /* Quota or privacy settings may prevent caching. */ }
       }
       return response;
+    })());
+    return;
+  }
+  if (url.origin === self.location.origin && url.pathname === '/api/map-resource') {
+    event.respondWith((async () => {
+      // A selected region uses only its own coherent style/TileJSON/tile snapshot.
+      // Partial downloads, old versions and unrelated caches are never mixed.
+      const name=url.searchParams.get('cache');
+      if (!name) return fetch(request);
+      if (/^long-way-map-region-[a-z0-9-]+$/.test(name) && (await caches.keys()).includes(name)) {
+        const cache=await caches.open(name);
+        if (await cache.match('/__long-way-offline-map__')) {
+          const resource=new URL(request.url); resource.searchParams.delete('cache');
+          const response=await cache.match(resource.toString()); if (response) return response;
+        }
+      }
+      // Never fill a snapshot's missing resources from a newer live provider version.
+      return new Response('Resource not saved in the selected map.', {status:404,headers:{'Cache-Control':'no-store'}});
     })());
     return;
   }
@@ -63,4 +81,22 @@ self.addEventListener('fetch', event => {
       return response;
     }));
   }
+});
+
+// Web Push is visible by design (including on iOS). Never trust a payload URL.
+self.addEventListener('push', event => {
+  let data = {};
+  try { data = event.data?.json() || {}; } catch { data = {}; }
+  const title = typeof data.title === 'string' ? data.title.slice(0,80) : 'The Long Way';
+  const body = typeof data.body === 'string' ? data.body.slice(0,200) : 'There is a family update.';
+  const tag = typeof data.tag === 'string' ? data.tag.slice(0,100) : 'family-update';
+  event.waitUntil(self.registration.showNotification(title, {body,tag,icon:'/icons/icon-192.png',badge:'/icons/icon-192.png',data:{path:'/'}}));
+});
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(async clients => {
+    const existing=clients.find(client => new URL(client.url).origin === self.location.origin);
+    if(existing) return existing.focus();
+    return self.clients.openWindow('/');
+  }));
 });

@@ -8,7 +8,7 @@ const require=createRequire(import.meta.url);
 const base=process.env.BASE_URL || 'http://127.0.0.1:3000';
 const executablePath=process.env.CHROMIUM_PATH;
 if(!executablePath) throw new Error('Set CHROMIUM_PATH to an installed Chromium executable.');
-const browser=await chromium.launch({executablePath,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--disable-features=WebRtcHideLocalIpsWithMdns']});
+const browser=await chromium.launch({executablePath,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--disable-features=WebRtcHideLocalIpsWithMdns','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
 const errors=[];
 const options={viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true,permissions:['microphone']};
 
@@ -16,7 +16,7 @@ async function configure(context){
   await context.addInitScript(()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.__copied=value;}}});});
   // Deterministic data; server-side provider parsing is covered by apis.test.ts.
   await context.route('**/api/weather?*',route=>route.fulfill({status:200,json:{temperature:26,uv:8}}));
-  await context.route('**/api/fx',route=>route.fulfill({status:200,json:{rate:2.4,date:'2026-12-01'}}));
+  await context.route('**/api/fx',route=>route.fulfill({status:200,json:{rate:2.4,date:'2026-12-01',source:'Fawaz Ahmed exchange-api',fallback:false}}));
   await context.route('**/api/enrich-place?*',route=>route.fulfill({status:200,json:{name:'Family detour',description:'A place to pause',latitude:-27.5,longitude:153.1,photo:null}}));
   await context.route('**/*.tile.openstreetmap.org/**',route=>route.abort());
 }
@@ -24,7 +24,9 @@ async function newPage(context){
   const page=await context.newPage();
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(base,{waitUntil:'load',timeout:90000});
-  await page.getByRole('heading',{level:1}).waitFor();
+  await page.getByRole('heading',{level:1}).first().waitFor();
+  const picker=page.locator('.profile-picker');
+  if(await picker.isVisible())await picker.getByRole('button',{name:/Guragam/}).click();
   return page;
 }
 async function waitSaved(page){
@@ -83,16 +85,22 @@ try {
   const a=await browser.newContext(options), b=await browser.newContext(options);
   await configure(a);await configure(b);
   const pa=await newPage(a), pb=await newPage(b), sameDeviceTab=await newPage(a);
+  await pa.locator('.mobile-clock-strip .dual-clock').waitFor();
   await sameDeviceTab.getByRole('button',{name:'Family',exact:true}).click();
   assert.deepEqual(await pa.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]),[390,390]);
   await waitSaved(pa);await closeDialog(pa);await waitSaved(pb);await closeDialog(pb);
   const cache=await pa.evaluate(async()=>({names:await caches.keys(),icon:!!(await caches.match('/icons/icon.svg'))}));
-  assert.ok(cache.names.includes('long-way-shell-v5'));assert.equal(cache.icon,true);
+  assert.ok(cache.names.includes('long-way-shell-v7'));assert.equal(cache.icon,true);
 
+  // Preferences remain reachable on a phone and survive the local reload.
+  await pa.getByRole('button',{name:'Settings: switch profile and preferences'}).click();
+  await pa.getByRole('button',{name:'AED',exact:true}).click();await closeDialog(pa);
   await pa.getByRole('button',{name:'Family',exact:true}).click();
   await pa.getByLabel('Private home base address').fill('PRIVATE TEST ADDRESS 123');
   await pa.getByRole('button',{name:'Save privately'}).click();
   await pa.getByText('Saved on this device').waitFor();
+  const baseMap=await pa.getByRole('link',{name:'Map the suburb only'}).getAttribute('href');
+  assert.ok(baseMap.includes('Deebing'));assert.ok(!decodeURIComponent(baseMap).includes('PRIVATE TEST ADDRESS 123'));
   // Enough updates to exercise QR pagination rather than just a single code.
   for(let i=0;i<35;i++)await pa.getByRole('button',{name:/^Hungry/}).first().click();
   await sendPing(pa,'Alpha update');
@@ -103,6 +111,10 @@ try {
   await sendPing(pb,'Bravo update');
 
   await pa.getByRole('button',{name:'Days',exact:true}).click();
+  await pa.getByRole('button',{name:/Koalas, lookouts/}).click();
+  const rental=pa.locator('.rental-checklist input').first();await rental.check();assert.equal(await rental.isChecked(),true);
+  await pa.getByRole('button',{name:'Co-pilot mode'}).click();await pa.getByText(/Never use the phone while driving/).waitFor();await closeDialog(pa);
+  await pa.getByRole('button',{name:/Touchdown, Brisbane/}).click();
   await pa.getByRole('button',{name:'Add a stop'}).click();
   await pa.getByLabel('Place name').fill('Family detour');
   await pa.getByRole('button',{name:'Find place online'}).click();
@@ -113,8 +125,8 @@ try {
   assert.match(await pa.locator('.stop-item').last().getByRole('link',{name:/Maps/}).getAttribute('href'),/27\.5%2C153\.1/);
 
   await pa.getByRole('button',{name:'Route',exact:true}).click();
-  await pa.getByRole('button',{name:'Live map'}).click();
-  await pa.getByText(/Detailed map tiles could not be loaded/).waitFor({timeout:30000});
+  await pa.getByRole('button',{name:'Detailed map'}).click();
+  await pa.getByText(/Some detailed map resources are unavailable/).waitFor({timeout:30000});
   await pa.getByRole('button',{name:'Show offline overview'}).click();
   assert.equal(await pa.locator('.schematic-map').count(),1);
 
@@ -126,14 +138,20 @@ try {
   const [ics]=await Promise.all([pa.waitForEvent('download'),pa.getByRole('button',{name:'Download calendar reminder'}).click()]);
   const calendar=(await readFile(await ics.path())).toString('utf8');
   assert.match(calendar,/DTSTART;VALUE=DATE:20261214/);assert.match(calendar,/Family detour/);assert.match(calendar,/BEGIN:VALARM/);
+  assert.ok(!calendar.includes('PRIVATE TEST ADDRESS 123'),'private address must not enter calendar exports');
   const [pdf]=await Promise.all([pa.waitForEvent('download'),pa.getByRole('button',{name:'Master trip PDF'}).click()]);
   const pdfText=(await readFile(await pdf.path())).toString('latin1');assert.match(pdfText,/Family detour/);assert.match(pdfText,/DAY 23 \| 2027-01-05/);
-  await pa.getByRole('button',{name:'Route',exact:true}).click();await pa.locator('.schematic-map').waitFor();assert.equal(await pa.locator('.schematic-map').count(),1);assert.equal(await pa.getByRole('button',{name:'Live map'}).isDisabled(),true);
+  assert.ok(!pdfText.includes('PRIVATE TEST ADDRESS 123'),'private address must not enter PDF exports');
+  await pa.getByRole('button',{name:'Route',exact:true}).click();await pa.locator('.schematic-map').waitFor();assert.equal(await pa.locator('.schematic-map').count(),1);assert.equal(await pa.getByRole('button',{name:'Detailed map'}).isDisabled(),true);
 
   await pa.getByRole('button',{name:/Connection status/}).click();await pb.getByRole('button',{name:/Connection status/}).click();
   // Decode each rendered SVG using the same library as the camera scanner.
   await pa.addScriptTag({content:await readFile(require.resolve('jsqr'),'utf8')});
   const acodes=await readQRCodes(pa,true);assert.ok(acodes.length>1,'QR history should be paginated');
+  // The currently displayed final page is decoded locally from a user-supplied image.
+  const qrPng=await pa.locator('.qr-box svg').screenshot();
+  await pb.getByLabel('Upload a family QR image').setInputFiles({name:'family-qr.png',mimeType:'image/png',buffer:qrPng});
+  await pb.getByText(/Added \d+ update|No new updates|Scanned \d+ of/).waitFor();
   await importCodes(pb,acodes);await pb.getByText(/Added \d+ update|No new updates/).waitFor();
   const bcodes=await readQRCodes(pb);await importCodes(pa,bcodes);
   await closeDialog(pa);await closeDialog(pb);
@@ -177,13 +195,14 @@ try {
   // Simulate a previously installed worker, then update it. Readiness must wait
   // for activation, and fetches must ignore unrelated/older caches.
   const upgrade=await browser.newContext(options);await configure(upgrade);
-  const oldWorker=(await readFile('public/sw.js','utf8')).replaceAll('long-way-shell-v5','long-way-shell-v3');
+  const oldWorker=(await readFile('public/sw.js','utf8')).replaceAll('long-way-shell-v7','long-way-shell-v3');
   await upgrade.route('**/sw.js',route=>route.fulfill({status:200,contentType:'application/javascript',body:oldWorker}));
   const up=await upgrade.newPage();up.on('pageerror',error=>errors.push(error.message));
   await up.goto(`${base}/manifest.webmanifest`);
   await up.evaluate(async()=>{const cache=await caches.open('unrelated-old-cache');await cache.put('/icons/icon.svg',new Response('OUTDATED ICON'));});
   await up.goto(base,{waitUntil:'load'});
   await up.waitForFunction(async()=>(await caches.keys()).includes('long-way-shell-v3'));
+  await up.locator('.profile-picker').getByRole('button',{name:/Guragam/}).click();
   await up.getByRole('button',{name:/Connection status/}).click();
   await up.getByText('Offline save not confirmed').waitFor();
   await upgrade.unroute('**/sw.js');
@@ -191,7 +210,7 @@ try {
   await up.getByRole('button',{name:'Retry'}).click();
   await up.getByText('Guide saved offline').waitFor({timeout:45000});
   const upgraded=await up.evaluate(async()=>({keys:await caches.keys(),state:(await navigator.serviceWorker.getRegistration()).active.state}));
-  assert.equal(upgraded.state,'activated');assert.ok(upgraded.keys.includes('long-way-shell-v5'));assert.ok(!upgraded.keys.includes('long-way-shell-v3'));
+  assert.equal(upgraded.state,'activated');assert.ok(upgraded.keys.includes('long-way-shell-v7'));assert.ok(!upgraded.keys.includes('long-way-shell-v3'));
   await upgrade.setOffline(true);
   assert.match(await up.evaluate(async()=>(await fetch('/icons/icon.svg')).text()),/<svg/);
   await up.reload({waitUntil:'domcontentloaded'});await up.getByRole('heading',{name:/The long way/}).waitFor();

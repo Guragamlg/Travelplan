@@ -1,0 +1,114 @@
+// Two isolated browser profiles against a deterministic fake room/push API.
+// Start the app with NEXT_PUBLIC_SUPABASE_URL=https://stub.example and a dummy public key.
+import assert from 'node:assert/strict';
+import {createECDH,createHash} from 'node:crypto';
+import {chromium} from 'playwright-core';
+const base=process.env.BASE_URL||'http://127.0.0.1:3000';
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+const keyPair=createECDH('prime256v1');keyPair.generateKeys();const vapid=keyPair.getPublicKey().toString('base64url');
+let room=null,failNotify=true;const events=new Map(),subscriptions=new Map(),notify=[];
+const errors=[];
+async function configure(context){
+  await context.addInitScript(()=>{
+    // Browser push is faked, including an old key, so changing room/VAPID keys is testable.
+    Object.defineProperty(window,'Notification',{configurable:true,value:{permission:'default',requestPermission:async()=> 'granted'}});
+    const stats={subscribed:0,unsubscribed:0};window.__pushStats=stats;
+    let current={endpoint:'https://fcm.googleapis.com/fcm/send/stale',options:{applicationServerKey:new Uint8Array([1,2,3]).buffer},toJSON(){return {endpoint:this.endpoint,keys:{p256dh:'test',auth:'test'}};},async unsubscribe(){stats.unsubscribed++;current=null;return true;}};
+    PushManager.prototype.getSubscription=async()=>current;
+    PushManager.prototype.subscribe=async function(options){
+      stats.subscribed++;const key=options.applicationServerKey;
+      current={endpoint:'https://fcm.googleapis.com/fcm/send/new-device',options:{applicationServerKey:key.buffer||key},toJSON(){return {endpoint:this.endpoint,keys:{p256dh:'test',auth:'test'}};},async unsubscribe(){stats.unsubscribed++;current=null;return true;}};
+      return current;
+    };
+  });
+  await context.route('**/api/room',async route=>{
+    const body=route.request().postDataJSON(),key=body.key;
+    if(body.action==='create')return route.fulfill({status:400,json:{error:'Unknown action.'}});
+    if(body.action==='probe')return route.fulfill({status:200,json:{exists:key===room}});
+    if(key!==room)return route.fulfill({status:404,json:{error:'Family key not found.'}});
+    if(body.action==='read')return route.fulfill({status:200,json:{events:[...events.values()]}});
+    if(body.action==='write'){
+      const inserted=[];for(const event of body.events)if(!events.has(event.id)){events.set(event.id,event);inserted.push(event.id);}
+      return route.fulfill({status:200,json:{inserted}});
+    }
+    return route.fulfill({status:400,json:{error:'Bad action'}});
+  });
+  await context.route('**/api/push',async route=>{
+    const body=route.request().postDataJSON();if(body.key!==room)return route.fulfill({status:404,json:{error:'Wrong room'}});
+    if(body.action==='vapid')return route.fulfill({status:200,json:{publicKey:vapid}});
+    if(body.action==='register'){subscriptions.set(body.subscription.endpoint,body.subscription);return route.fulfill({status:200,json:{message:'Alerts are enabled for this device.'}});}
+    if(body.action==='unregister'){subscriptions.delete(body.subscription.endpoint);return route.fulfill({status:200,json:{message:'Alerts removed.'}});}
+    if(body.action==='test')return route.fulfill({status:200,json:{message:'Test sent to the push service.'}});
+    if(body.action==='notify'){
+      assert.ok(events.has(body.eventId),'event must be persisted before an alert');notify.push(body.eventId);
+      await new Promise(resolve=>setTimeout(resolve,150));
+      if(failNotify)return route.fulfill({status:503,json:{error:'Temporary outage'}});
+      return route.fulfill({status:200,json:{accepted:1,failed:0}});
+    }
+    return route.fulfill({status:400,json:{error:'Bad action'}});
+  });
+  await context.route('**/api/weather?*',route=>route.fulfill({status:200,json:{temperature:26,uv:8}}));
+  await context.route('**/api/fx',route=>route.fulfill({status:200,json:{rate:2.4,date:'2026-12-01',source:'Fawaz Ahmed exchange-api',fallback:false}}));
+}
+async function open(context,profile){
+  const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));await page.goto(base,{waitUntil:'load',timeout:90000});
+  await page.getByRole('heading',{level:1}).first().waitFor();const picker=page.locator('.profile-picker');if(await picker.isVisible())await picker.getByRole('button',{name:new RegExp(profile)}).click();
+  return page;
+}
+async function connection(page){await page.getByRole('button',{name:/Connection status/}).click();await page.getByRole('tab',{name:'Online sync'}).click();}
+async function close(page){await page.getByRole('button',{name:'Close',exact:true}).click();}
+async function ping(page,message){await page.getByRole('button',{name:'Family',exact:true}).click();await page.getByPlaceholder('Write a message for the family…').fill(message);await page.getByRole('button',{name:'Add ping'}).click();await page.getByText(message,{exact:true}).waitFor();}
+const a=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true}),b=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+try{
+  await configure(a);await configure(b);const pa=await open(a,'Guragam'),pb=await open(b,'Dad');
+  await pa.getByRole('button',{name:'Family',exact:true}).click();
+  await pa.getByLabel('Private home base address').fill('PRIVATE CLOUD TEST ADDRESS');
+  await pa.getByRole('button',{name:'Save privately'}).click();
+  await pa.getByText('Saved on this device').waitFor();
+  await connection(pa);await pa.getByText('Setting up the family room for the first time?').click();
+  await pa.getByRole('button',{name:'Generate a private family key'}).click();
+  const invitation=(await pa.getByText('Private family key — anyone holding it can read and edit:').locator('..').locator('code').textContent()).trim();
+  const fingerprint=(await pa.getByText('Setup fingerprint — share only this with the project administrator:').locator('..').locator('code').textContent()).trim();
+  assert.match(invitation,/^[0-9a-f]{64}$/);assert.equal(fingerprint,createHash('sha256').update(invitation).digest('hex'));
+  // The fake admin provisions the fingerprint; the public create route is not used.
+  room=invitation;await pa.getByLabel('Family room key').fill(invitation);await pa.getByRole('button',{name:'Join room',exact:true}).click();
+  await pa.getByText('Family room connected',{exact:true}).waitFor({timeout:30000});await close(pa);
+  await connection(pb);await pb.getByLabel('Family room key').fill(invitation);await pb.getByRole('button',{name:'Join room',exact:true}).click();
+  await pb.getByText('Family room connected',{exact:true}).waitFor({timeout:30000});await close(pb);
+
+  // An old push subscription is replaced because its application-server key differs.
+  await pa.getByRole('button',{name:'Settings: switch profile and preferences'}).click();
+  await pa.getByRole('button',{name:'Enable family alerts'}).click();
+  await pa.getByText('Alerts are enabled for this device.').waitFor({timeout:30000});
+  assert.deepEqual(await pa.evaluate(()=>window.__pushStats),{subscribed:1,unsubscribed:1});assert.equal(subscriptions.size,1);
+  await pa.getByRole('button',{name:'Send a test'}).click();await pa.getByText('Test sent to the push service.').waitFor();
+  await pa.getByRole('button',{name:'Turn off'}).click();await pa.getByText('Family alerts disabled on this device.').waitFor();
+  assert.equal(subscriptions.size,0);assert.deepEqual(await pa.evaluate(()=>window.__pushStats),{subscribed:1,unsubscribed:2});await close(pa);
+
+  // A bound phone can create updates while offline; they upload on reconnect.
+  await a.setOffline(true);await ping(pa,'Offline family update');
+  assert.equal([...events.values()].some(event=>event.data.message==='Offline family update'),false);
+  await a.setOffline(false);
+  await pa.waitForFunction(()=>JSON.parse(localStorage.getItem('long-way-push-outbox-v1')||'[]').length>0,null,{timeout:15000});
+  await pa.waitForTimeout(600); // First alert request is deliberately rejected.
+  assert.ok(notify.length>=1);assert.ok(await pa.evaluate(()=>JSON.parse(localStorage.getItem('long-way-push-outbox-v1')||'[]').length)>0);
+  failNotify=false;await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await pa.waitForFunction(()=>JSON.parse(localStorage.getItem('long-way-push-outbox-v1')||'[]').length===0,null,{timeout:20000});
+  assert.ok(notify.length>=2,'failed alert was retried');
+  const before=notify.length;
+  await pb.getByRole('button',{name:'Family',exact:true}).click();await pb.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await pb.getByText('Offline family update',{exact:true}).waitFor({timeout:20000});await pb.waitForTimeout(500);
+  assert.equal(notify.length,before,'imported updates do not generate new alerts');
+
+  // Two tabs share an outbox; Web Locks avoid simultaneous duplicate sends.
+  const second=await open(a,'Guragam');await ping(pa,'Two tabs, one alert');await second.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await pa.waitForFunction(()=>JSON.parse(localStorage.getItem('long-way-push-outbox-v1')||'[]').length===0,null,{timeout:20000});
+  const latest=[...events.values()].find(event=>event.data.message==='Two tabs, one alert');assert.ok(latest);
+  assert.equal(notify.filter(id=>id===latest.id).length,1);
+  assert.equal(events.size,new Set(events.keys()).size);await second.close();
+  assert.ok(!JSON.stringify([...events.values()]).includes('PRIVATE CLOUD TEST ADDRESS'),'private address must not enter the family room');
+  await pb.getByLabel('Private home base address').waitFor();
+  assert.equal(await pb.getByLabel('Private home base address').inputValue(),'');
+  assert.deepEqual(errors,[]);
+  console.log('Mocked two-phone cloud test passed: private join, key-bound push replacement, offline queue, retry, no import echo and cross-tab deduplication.');
+}finally{await a.close();await b.close();await browser.close();}

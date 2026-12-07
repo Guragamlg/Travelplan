@@ -1,149 +1,158 @@
 'use client';
-import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { bindCloudRoom, loadCloudRoomBinding, validEvent, type TripEvent } from '@/lib/storage';
+import { normalizeRoomKey, roomBroadcastTopic, roomFingerprint, validRoomKey } from '@/lib/room-key';
 import { useTrip } from './TripContext';
 
 type Cloud = {
-  configured:boolean; email:string|null; room:string|null; boundRoom:string|null; status:string; bindingReady:boolean; bindingError:string|null;
-  signIn:(email:string)=>Promise<string>; signOut:()=>Promise<void>; createRoom:()=>Promise<string>;
-  joinRoom:(code:string)=>Promise<void>; rotateInvite:()=>Promise<string>; leaveRoom:()=>void; reconnectRoom:()=>Promise<void>;
+  configured:boolean; room:string|null; boundRoom:string|null; status:string; bindingReady:boolean; bindingError:string|null;
+  joinRoom:(key:string)=>Promise<void>; shareKey:()=>string; leaveRoom:()=>void;
+  sendPushRequest:(action:'vapid'|'register'|'unregister'|'test',subscription?:PushSubscriptionJSON)=>Promise<{message?:string;publicKey?:string}>;
 };
-const Context = createContext<Cloud|null>(null);
-const url=process.env.NEXT_PUBLIC_SUPABASE_URL, key=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-const ROOM_KEY='long-way-room', BINDING_KEY='long-way-bound-room';
+const Context=createContext<Cloud|null>(null);
+const url=process.env.NEXT_PUBLIC_SUPABASE_URL, publicKey=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY||process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+const SECRET_KEY='long-way-room-key-v2', OUTBOX='long-way-push-outbox-v1';
 let client:SupabaseClient|null=null;
-function getClient(){if(!url||!key)return null;client ||= createClient(url,key);return client;}
-function makeInvite(){const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');}
+function getClient(){if(!url||!publicKey)return null;client ||= createClient(url,publicKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});return client;}
+async function roomCall(key:string,action:string,extra:Record<string,unknown>={}){
+  const response=await fetch('/api/room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key,action,...extra}),cache:'no-store'});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(typeof data.error==='string'?data.error:'Family sync is unavailable.');
+  return data;
+}
+type Pending={room:string;id:string};
+function readOutbox():Pending[]{try{const data=JSON.parse(localStorage.getItem(OUTBOX)||'[]');return Array.isArray(data)?data.filter(x=>x&&typeof x.room==='string'&&typeof x.id==='string').slice(-100):[];}catch{return [];}}
+function writeOutbox(data:Pending[]){try{localStorage.setItem(OUTBOX,JSON.stringify(data.slice(-100)));}catch{}}
+
 export function CloudProvider({children}:{children:React.ReactNode}) {
   const {events,importEvents,online,storageReady}=useTrip();
-  const [session,setSession]=useState<Session|null>(null);
-  const [room,setRoom]=useState<string|null>(null);
-  // A device's local event history is bound to one room. Disconnecting does not erase that binding:
-  // this prevents private events from a previous room leaking into a newly joined room.
-  const [boundRoom,setBoundRoom]=useState<string|null>(null);
-  const [status,setStatus]=useState('Not configured');
-  const [bindingReady,setBindingReady]=useState(false), [bindingError,setBindingError]=useState<string|null>(null);
-  const eventsRef=useRef(events), importRef=useRef(importEvents), bindingRef=useRef<string|null>(null);
-  eventsRef.current=events; importRef.current=importEvents;
+  const [roomKey,setRoomKey]=useState<string|null>(null),[room,setRoom]=useState<string|null>(null),[boundRoom,setBoundRoom]=useState<string|null>(null);
+  const [bindingReady,setBindingReady]=useState(false),[bindingError,setBindingError]=useState<string|null>(null),[status,setStatus]=useState('Not configured');
+  const eventsRef=useRef(events),importRef=useRef(importEvents),bindingRef=useRef<string|null>(null),kickRef=useRef<(()=>void)|null>(null),connectedRef=useRef<{key:string;room:string}|null>(null);
+  eventsRef.current=events;importRef.current=importEvents;connectedRef.current=roomKey&&room?{key:roomKey,room}:null;
+
   useEffect(()=>{
-    const supabase=getClient();if(!supabase)return;
     let active=true;
-    const restoreBinding=async()=>{
+    const restore=async()=>{
       try {
-        const binding=await loadCloudRoomBinding();
-        if (!active) return;
-        // If site data is cleared while a tab still has old events in memory, never let
-        // that live tab bind those events to a new room; require it to close/reload.
-        if (bindingRef.current && binding!==bindingRef.current) throw new Error('The room binding changed while the app was open.');
-        bindingRef.current=binding;
-        const saved=localStorage.getItem(ROOM_KEY)?.toLowerCase() || null;
-        setBoundRoom(binding);
-        setRoom(binding && saved===binding ? binding : null);
-        setBindingError(null);
-      } catch {
-        if(active){setRoom(null);setBindingError('Safe local storage is unavailable or the saved room bindings disagree. Cloud sync is disabled.');}
-      } finally { if(active)setBindingReady(true); }
+        const binding=await loadCloudRoomBinding();if(!active)return;
+        if(bindingRef.current&&binding!==bindingRef.current)throw new Error('The room binding changed while this tab was open.');
+        const candidate=localStorage.getItem(SECRET_KEY), key=validRoomKey(candidate)?candidate:null;
+        const match=key&&binding ? (await roomFingerprint(key))===binding : false;
+        if(!active)return;
+        bindingRef.current=binding;setBoundRoom(binding);setRoom(match?binding:null);setRoomKey(match?key:null);setBindingError(null);
+      }catch{if(active){setRoom(null);setRoomKey(null);setBindingError('Safe local storage is unavailable or room bindings disagree. Cloud sync is disabled.');}}
+      finally{if(active)setBindingReady(true);}
     };
-    void restoreBinding();
-    const storageChanged=(event:StorageEvent)=>{if(event.key===ROOM_KEY || event.key===BINDING_KEY || event.key===null)void restoreBinding();};
-    window.addEventListener('storage',storageChanged);
-    void supabase.auth.getSession().then(({data})=>{if(active)setSession(data.session);});
-    const {data}=supabase.auth.onAuthStateChange((_event,next)=>setSession(next));
-    return()=>{active=false;window.removeEventListener('storage',storageChanged);data.subscription.unsubscribe();};
+    void restore();
+    const changed=(event:StorageEvent)=>{if(event.key===SECRET_KEY||event.key==='long-way-bound-room'||event.key==='long-way-room'||event.key===null)void restore();};
+    window.addEventListener('storage',changed);return()=>{active=false;window.removeEventListener('storage',changed);};
   },[]);
+
+  // A local creation is the only source of push outbox entries. Importing a cloud or
+  // offline QR event never resends someone else's notification.
+  useEffect(()=>{
+    const created=(event:Event)=>{
+      const value=(event as CustomEvent).detail, current=connectedRef.current;
+      if(!current||!validEvent(value)||!['ping','place','note'].includes(value.kind))return;
+      const enqueue=()=>{const pending=readOutbox();if(!pending.some(item=>item.room===current.room&&item.id===value.id))writeOutbox([...pending,{room:current.room,id:value.id}]);};
+      // Serialize producers with the sender so two tabs cannot overwrite each
+      // other's localStorage outbox updates. Push remains best-effort on older browsers.
+      if(navigator.locks?.request)void navigator.locks.request(`long-way-push-${current.room}`,enqueue).then(()=>kickRef.current?.()).catch(()=>{});
+      else{enqueue();kickRef.current?.();}
+    };
+    window.addEventListener('longway:created',created);return()=>window.removeEventListener('longway:created',created);
+  },[]);
+
   useEffect(()=>{
     const supabase=getClient();
     if(!supabase){setStatus('Not configured');return;}
     if(!bindingReady){setStatus('Checking local storage…');return;}
     if(bindingError){setStatus('Local storage unavailable');return;}
-    if(!session){setStatus('Sign in to connect');return;}
-    if(!room || room!==boundRoom){setStatus('No family room connected');return;}
+    if(!room||!roomKey||room!==boundRoom){setStatus('No family room connected');return;}
     if(!online){setStatus('Offline · updates queued');return;}
-    if(!storageReady)return;
-    let active=true, subscribed=false;
+    if(!storageReady){setStatus('Loading saved updates…');return;}
+    let active=true,subscribed=false,inFlight=false,again=false;let channel:RealtimeChannel|null=null;
     setStatus('Connecting…');
-    const channel=supabase.channel(`longway-${room}`).on('postgres_changes',
-      {event:'INSERT',schema:'public',table:'longway_events',filter:`room_id=eq.${room}`},
-      payload=>{if(!active)return;const event=payload.new.payload;if(validEvent(event))importRef.current([event]);});
     const reconcile=async()=>{
+      if(!active)return;if(inFlight){again=true;return;}inFlight=true;
       try {
-        const incoming:TripEvent[]=[];
-        const pageSize=500;
-        for(let from=0;active;from+=pageSize){
-          const {data,error}=await supabase.from('longway_events').select('payload').eq('room_id',room)
-            .order('created_at',{ascending:true}).order('id',{ascending:true}).range(from,from+pageSize-1);
-          if(error)throw error;
-          const rows=data||[];
-          incoming.push(...rows.map((row:{payload:unknown})=>row.payload).filter(validEvent));
-          if(rows.length<pageSize)break;
+        const incoming=await roomCall(roomKey,'read');if(!active)return;
+        if(!Array.isArray(incoming.events))throw new Error('Invalid family sync response.');
+        const validated=incoming.events.filter(validEvent) as TripEvent[];
+        if(validated.length)importRef.current(validated);
+        const remote=new Set(validated.map(item=>item.id));
+        const missing=eventsRef.current.filter(event=>!remote.has(event.id));let inserted=0;
+        for(let from=0;active&&from<missing.length;from+=100){
+          const result=await roomCall(roomKey,'write',{events:missing.slice(from,from+100)});
+          inserted+=Array.isArray(result.inserted)?result.inserted.length:0;
         }
         if(!active)return;
-        if(incoming.length)importRef.current(incoming);
-        const rows=eventsRef.current.map(event=>({room_id:room,id:event.id,payload:event}));
-        // Chunk writes so a long offline history doesn't exceed the API's request size.
-        for(let from=0;active && from<rows.length;from+=250){
-          const {error}=await supabase.from('longway_events').upsert(rows.slice(from,from+250),{onConflict:'room_id,id',ignoreDuplicates:true});
-          if(error)throw error;
-        }
+        if(inserted&&channel&&subscribed)void channel.send({type:'broadcast',event:'dirty',payload:{v:1}});
+        // Notifications are attempted only after the corresponding immutable event is stored.
+        const deliver=async()=>{
+          const pending=readOutbox().filter(item=>item.room===room);
+          for(const item of pending){
+            if(!active)break;
+            const event=eventsRef.current.find(value=>value.id===item.id);if(!event)continue;
+            try{
+              const response=await fetch('/api/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:roomKey,action:'notify',eventId:event.id,kind:event.kind})});
+              if(response.ok)writeOutbox(readOutbox().filter(x=>!(x.room===room&&x.id===item.id)));
+            }catch{/* Retry when connectivity returns. */}
+          }
+        };
+        // The outbox is shared by same-origin tabs. Where Web Locks is available,
+        // only one tab sends it at a time. A lost response can still cause a retry;
+        // notification tags reduce duplicates but do not guarantee exactly-once delivery.
+        if(navigator.locks?.request)await navigator.locks.request(`long-way-push-${room}`,{ifAvailable:true},lock=>lock?deliver():undefined);
+        else await deliver();
         if(active)setStatus(subscribed?'Live family sync':'Updates synced · live reconnecting');
-      } catch { if(active)setStatus('Cloud unavailable · updates queued'); }
+      }catch(error){if(active)setStatus(error instanceof Error&&(error.message.startsWith('Room history')||error.message.startsWith('Family room is full'))?error.message:'Cloud unavailable · updates queued');}
+      finally{inFlight=false;if(active&&again){again=false;void reconcile();}}
     };
-    // Subscribe before reading the snapshot, closing the gap in which an insert could be missed.
-    channel.subscribe(state=>{
-      if(!active)return;
-      if(state==='SUBSCRIBED'){subscribed=true;void reconcile();}
-      else if(state==='CHANNEL_ERROR'||state==='TIMED_OUT'||state==='CLOSED'){subscribed=false;setStatus('Live connection unavailable · checking updates');void reconcile();}
-    });
-    // Reconcile after transient outages and missed realtime messages.
-    const timer=setInterval(()=>{if(active)void reconcile();},60000);
-    return()=>{active=false;clearInterval(timer);void supabase.removeChannel(channel);};
-  },[session,room,boundRoom,online,storageReady,bindingReady,bindingError]);
-  useEffect(()=>{
-    const supabase=getClient();if(!supabase||!session||!room||room!==boundRoom||!online||!storageReady||!bindingReady||bindingError||!events.length)return;
-    let active=true;
-    const timeout=setTimeout(()=>{
-      const rows=events.map(event=>({room_id:room,id:event.id,payload:event}));
-      void (async()=>{for(let from=0;active && from<rows.length;from+=250){const {error}=await supabase.from('longway_events').upsert(rows.slice(from,from+250),{onConflict:'room_id,id',ignoreDuplicates:true});if(error){if(active)setStatus('Cloud unavailable · updates queued');break;}}})();
-    },500);
-    return()=>{active=false;clearTimeout(timeout);};
-  },[events,session,room,boundRoom,online,storageReady,bindingReady,bindingError]);
-  const signIn=useCallback(async(email:string)=>{const supabase=getClient();if(!supabase)throw new Error('A dedicated Supabase project has not been configured.');const {error}=await supabase.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin}});if(error)throw error;return 'Check your email for the sign-in link.';},[]);
-  const bindRoom=useCallback(async(id:string)=>{
-    if(!bindingReady || bindingError)throw new Error('Safe local storage is required before connecting.');
-    if(boundRoom && boundRoom.toLowerCase()!==id.toLowerCase())throw new Error('This device is already bound to another family room.');
-    // Atomic across tabs and stored with the event history, not just the UI preference.
-    await bindCloudRoom(id);
-    try { localStorage.setItem(ROOM_KEY,id.toLowerCase()); }
-    catch { throw new Error('Local storage is required to connect a family room safely.'); }
-    bindingRef.current=id.toLowerCase();setBoundRoom(id.toLowerCase());setRoom(id.toLowerCase());
-  },[boundRoom,bindingReady,bindingError]);
-  const disconnect=useCallback(()=>{setRoom(null);try{localStorage.removeItem(ROOM_KEY);}catch{}},[]);
-  const reconnectRoom=useCallback(async()=>{if(boundRoom)await bindRoom(boundRoom);},[boundRoom,bindRoom]);
-  const createRoom=useCallback(async()=>{
-    const supabase=getClient();if(!supabase)throw new Error('Cloud sync is not configured.');
-    if(!bindingReady || bindingError)throw new Error('Safe local storage is required before connecting.');
-    if(boundRoom)throw new Error('Reconnect this device to its existing room instead.');
-    const code=makeInvite();
-    const {data,error}=await supabase.rpc('longway_create_room',{p_invite_code:code});if(error)throw error;
-    await bindRoom(String(data));return code;
-  },[bindRoom,boundRoom,bindingReady,bindingError]);
-  const joinRoom=useCallback(async(code:string)=>{
-    const supabase=getClient();if(!supabase)throw new Error('Cloud sync is not configured.');
-    if(!bindingReady || bindingError)throw new Error('Safe local storage is required before connecting.');
-    if(boundRoom)throw new Error('Reconnect this device to its existing room instead.');
-    const {data,error}=await supabase.rpc('longway_join_room',{p_invite_code:code.trim()});if(error)throw error;
-    await bindRoom(String(data));
-  },[bindRoom,boundRoom,bindingReady,bindingError]);
-  const rotateInvite=useCallback(async()=>{
-    const supabase=getClient();
-    if(!supabase || !session || !room || room!==boundRoom || !bindingReady || bindingError)throw new Error('Connect to your family room first.');
-    const code=makeInvite();
-    const {error}=await supabase.rpc('longway_rotate_invite',{p_room_id:room,p_invite_code:code});if(error)throw error;
-    return code;
-  },[session,room,boundRoom,bindingReady,bindingError]);
-  const signOut=useCallback(async()=>{disconnect();await getClient()?.auth.signOut();},[disconnect]);
-  const value=useMemo(()=>({configured:!!url&&!!key,email:session?.user.email||null,room,boundRoom,status,bindingReady,bindingError,signIn,signOut,createRoom,joinRoom,rotateInvite,leaveRoom:disconnect,reconnectRoom}),[session,room,boundRoom,status,bindingReady,bindingError,signIn,signOut,createRoom,joinRoom,rotateInvite,disconnect,reconnectRoom]);
+    const kick=()=>{if(active)void reconcile();};kickRef.current=kick;
+    void (async()=>{
+      try{
+        const topic=await roomBroadcastTopic(roomKey);if(!active)return;
+        // The topic is independently derived from the secret key; only a content-free
+        // invalidation hint is broadcast. Actual reads and writes always pass RLS.
+        channel=supabase.channel(`aus-trip-${topic}`,{config:{broadcast:{self:false}}})
+          .on('broadcast',{event:'dirty'},()=>kick());
+        channel.subscribe(state=>{if(!active)return;if(state==='SUBSCRIBED'){subscribed=true;kick();}else if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(state)){subscribed=false;kick();}});
+      }catch{ /* Polling remains available if Realtime cannot connect. */ }
+    })();
+    kick();const interval=setInterval(kick,30000);
+    const focused=()=>{if(document.visibilityState==='visible')kick();};window.addEventListener('focus',focused);document.addEventListener('visibilitychange',focused);
+    return()=>{active=false;if(kickRef.current===kick)kickRef.current=null;clearInterval(interval);window.removeEventListener('focus',focused);document.removeEventListener('visibilitychange',focused);if(channel)void supabase.removeChannel(channel);};
+  },[room,roomKey,boundRoom,online,storageReady,bindingReady,bindingError]);
+  useEffect(()=>{if(events.length)kickRef.current?.();},[events]);
+
+  const bindKey=useCallback(async(key:string)=>{
+    if(!bindingReady||bindingError)throw new Error('Safe local storage is required before connecting.');
+    const fingerprint=await roomFingerprint(key);
+    if(boundRoom&&boundRoom!==fingerprint)throw new Error('This device is bound to a different family room. Back up updates and clear site data before changing rooms.');
+    await bindCloudRoom(fingerprint);
+    try{localStorage.setItem(SECRET_KEY,key);}catch{throw new Error('Local storage is required to connect safely.');}
+    bindingRef.current=fingerprint;setBoundRoom(fingerprint);setRoom(fingerprint);setRoomKey(key);
+  },[bindingReady,bindingError,boundRoom]);
+  const join=useCallback(async(input:string)=>{
+    if(!url||!publicKey)throw new Error('Family sync is not configured.');
+    const key=normalizeRoomKey(input);if(!validRoomKey(key))throw new Error('Enter the full 64-character family key.');
+    const fingerprint=await roomFingerprint(key);
+    if(boundRoom&&boundRoom!==fingerprint)throw new Error('This device is bound to a different family room. Back up updates and clear site data before changing rooms.');
+    const probe=await roomCall(key,'probe');if(!probe.exists)throw new Error('Family key not found. Ask the family for the exact key.');
+    await bindKey(key);
+  },[bindKey,boundRoom]);
+  const disconnect=useCallback(()=>{setRoom(null);setRoomKey(null);try{localStorage.removeItem(SECRET_KEY);}catch{}},[]);
+  const share=useCallback(()=>{if(!roomKey)throw new Error('Connect to the family room first.');return roomKey;},[roomKey]);
+  const sendPushRequest=useCallback(async(action:'vapid'|'register'|'unregister'|'test',subscription?:PushSubscriptionJSON)=>{
+    if(!roomKey||!room||room!==boundRoom)throw new Error('Connect to the family room first.');
+    const response=await fetch('/api/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:roomKey,action,subscription})});
+    const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(typeof data.error==='string'?data.error:'Family alerts are unavailable.');
+    return {message:typeof data.message==='string'?data.message:undefined,publicKey:typeof data.publicKey==='string'?data.publicKey:undefined};
+  },[roomKey,room,boundRoom]);
+  const value=useMemo(()=>({configured:!!url&&!!publicKey,room,boundRoom,status,bindingReady,bindingError,joinRoom:join,shareKey:share,leaveRoom:disconnect,sendPushRequest}),[room,boundRoom,status,bindingReady,bindingError,join,share,disconnect,sendPushRequest]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 export function useCloud(){const value=useContext(Context);if(!value)throw new Error('Missing CloudProvider');return value;}

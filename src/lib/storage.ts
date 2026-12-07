@@ -1,4 +1,4 @@
-export type EventKind = 'ping' | 'place' | 'expense' | 'member' | 'note';
+export type EventKind = 'ping' | 'place' | 'expense' | 'member' | 'note' | 'checklist';
 export type TripEvent = {
   id: string;
   kind: EventKind;
@@ -7,7 +7,7 @@ export type TripEvent = {
 };
 const DB = 'long-way-trip-v1';
 const FALLBACK = 'long-way-events';
-const kinds: EventKind[] = ['ping', 'place', 'expense', 'member', 'note'];
+const kinds: EventKind[] = ['ping', 'place', 'expense', 'member', 'note', 'checklist'];
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -47,6 +47,7 @@ export function validEvent(value: unknown): value is TripEvent {
     case 'expense': return text('description', 100) && typeof data.amount === 'number' && data.amount > 0 && data.amount <= 10000000 && text('category', 100);
     case 'member': return text('memberId', 100) && text('name', 60) && text('role', 100, false);
     case 'note': return day() && text('target', 100) && text('note', 500, false);
+    case 'checklist': return text('list', 80) && text('item', 100) && typeof data.done === 'boolean';
     default: return false;
   }
 }
@@ -117,7 +118,8 @@ export async function saveEvents(events: TripEvent[]): Promise<boolean> {
 const CLOUD_BINDING = 'cloud-room-binding';
 const CLOUD_MIRROR = 'long-way-bound-room';
 const ACTIVE_ROOM = 'long-way-room';
-const ROOM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Preserve legacy UUID bindings and accept the SHA-256 fingerprint of the new capability key.
+const ROOM_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{64})$/i;
 
 function checkedRoom(value: unknown): string | null {
   if (value === null || value === undefined) return null;

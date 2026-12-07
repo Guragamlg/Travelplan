@@ -38,3 +38,11 @@ test('calendar is all-day, folds UTF-8 lines, includes edits, and escapes newlin
   assert.ok(ics.includes('\\nBEGIN:EVIL'));
   for(const line of ics.split('\r\n'))assert.ok(Buffer.byteLength(line,'utf8')<=75,`line is too long: ${line}`);
 });
+
+test('rental return calendar uses Brisbane time, an escaped address and a 9:15 alert',()=>{
+  const ics=calendarText(days[5]);
+  assert.match(ics,/DTSTART:20261219T000000Z/); // 10:00 am AEST
+  assert.match(ics,/TRIGGER:-PT45M/); // 09:15 AEST
+  assert.ok(ics.includes('LOCATION:Hertz Ipswich Downtown\\, 501 Warwick Road\\, Yamanto QLD'));
+  assert.equal(ics.split('BEGIN:VEVENT').length-1,2);
+});
