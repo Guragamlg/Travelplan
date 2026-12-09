@@ -87,10 +87,12 @@ test('the detailed map follows saved pins and day moves without pretending to ro
   assert.equal(third.stops.features.some(f=>f.properties.id===add.id),false);
   assert.notDeepEqual(first.line,second.line);assert.ok(first.days.features.length>0);
 });
-test('rental calendar reminder disappears when the return anchor is removed',()=>{
+test('rental return remains on day 21 and a removed anchor is flagged in the PDF',()=>{
   const remove=change('remove-rental',{op:'delete',id:'base-6-0'},1);
-  const projected={...days[5],places:placesForDay(days[5],[remove])};
+  assert.equal(placesForDay(days[20],[]).find(stop=>stop.id==='base-6-0')?.day,21);
+  const projected={...days[20],places:placesForDay(days[20],[remove])};
   assert.equal(calendarText(projected).split('BEGIN:VEVENT').length-1,1);
+  assert.ok(!calendarText(projected).includes('Hertz Ipswich Downtown:'));
   assert.match(createTripPDF([remove]).output(),/original rental-return stop was moved or removed/);
 });
 test('new stop notes use a stable ID and do not edit another same-name stop',async()=>{

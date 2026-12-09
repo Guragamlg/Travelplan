@@ -8,8 +8,8 @@
       "sourceType": "github"
     },
     "dev": {
-      "commit": "bca79d3697a752a0b7fbfaeb09bcff18b9dab0a2",
-      "computedHash": "c3841c205df161cd03481590ed0839849e5a7cb0886ccf603c4ecea25c775fed",
+      "commit": "57a222af808cdabefb76413a8f4f10f8562e4ca2",
+      "computedHash": "dd0343080fbb03ab3415f905c4633181b6e844229bfe8231cb4a308122c56b49",
       "skillPath": ".claude/skills/dev/SKILL.md",
       "source": "microsoft/playwright-cli",
       "sourceType": "github"
@@ -29,21 +29,21 @@
       "sourceType": "github"
     },
     "impeccable": {
-      "commit": "900b47e87d306230cf36efdabb8324bc9a5eb68a",
+      "commit": "446a8aa66ce04ca9cfc5290c8b6352507cb57942",
       "computedHash": "aa961604eb0ff06cbb77a93957b8cdf3d250a9effcd76ef034f8504ef668a340",
       "skillPath": ".agents/skills/impeccable/SKILL.md",
       "source": "pbakaus/impeccable",
       "sourceType": "github"
     },
     "maptiler": {
-      "commit": "cba6dc657495a0c2b28f7c542b09f1ed3bb28795",
-      "computedHash": "ed57b3b80e2884fb9c3bcf0d2b9d42b56bdb7c87ca02d7f0e13f36ec1bc9724b",
+      "commit": "fd12f36349f1f20df221497e23a90007631c6f5d",
+      "computedHash": "e9f4c4e7b9a3c6c495738062f1fde9252c47a54f81383046dba384757c03c97a",
       "skillPath": "skills/SKILL.md",
       "source": "maptiler/maptiler-skills",
       "sourceType": "github"
     },
     "next-dev-loop": {
-      "commit": "0057522a0880c342522f59570ebb40b94567a625",
+      "commit": "8e0269806efca3138bbdae43ca7d3abca334ffcf",
       "computedHash": "b017504d5638aed70c9f9be8d2d5719de929144217beccef6a436a1a4df6f604",
       "skillPath": "skills/next-dev-loop/SKILL.md",
       "source": "vercel/next.js",
@@ -57,7 +57,7 @@
       "sourceType": "github"
     },
     "playwright-cli": {
-      "commit": "bca79d3697a752a0b7fbfaeb09bcff18b9dab0a2",
+      "commit": "57a222af808cdabefb76413a8f4f10f8562e4ca2",
       "computedHash": "54c3f1e47b2566ecc3a2c1515823f77f4609edfe8029351924311dafc0d2ba66",
       "skillPath": "skills/playwright-cli/SKILL.md",
       "source": "microsoft/playwright-cli",

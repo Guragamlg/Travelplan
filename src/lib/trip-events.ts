@@ -1,20 +1,39 @@
 import type { TripEvent } from './storage';
 import { days, type Day, type Place, type PlaceKind } from './trip';
+import { legacyDays } from './trip-legacy-v1';
 import { CORE_STOP_IDS, DAY_NOTE_TARGET, STOP_NOTE_PREFIX, parseEntryChange, parseStopChange } from './trip-mutations';
 
-export type TripStop = Place & { id:string; day:number; order:number; deleted:boolean; core:boolean; revision:string };
+export type TripStop = Place & { id:string; day:number; order:number; deleted:boolean; core:boolean; revision:string; legacy?:boolean };
 const kinds:PlaceKind[]=['nature','sight','food','activity','logistics'];
 function ordered(events:TripEvent[]){return [...events].sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt)||(a.id<b.id?-1:a.id>b.id?1:0));}
 
-/** A deterministic projection of the original plan and the immutable room history.
- * Deletion/undo are compensating events, never physical deletes in the shared room. */
+/** A deterministic projection of the current plan and immutable room history.
+ * Old IDs are never reassigned to different places. An edited old stop without a
+ * direct successor is recovered for review, rather than silently misapplying or
+ * dropping its history. Deletion/undo remain compensating events. */
 export function allTripStops(events:TripEvent[], baseline:Day[]=days):TripStop[] {
   const stops:TripStop[]=baseline.flatMap(day=>day.places.map((place,index)=>{
-    const id=`base-${day.number}-${index}`;
+    const id=place.id || `base-${day.number}-${index}`;
     return {...place,id,day:day.number,order:index,deleted:false,core:CORE_STOP_IDS.has(id),revision:id};
   }));
   const byId=new Map(stops.map(stop=>[stop.id,stop]));
   const sorted=ordered(events);
+  const legacy=legacyDays.flatMap(day=>day.places.map((place,index)=>({place,day:day.number,id:`base-${day.number}-${index}`})));
+  const referenced=new Set<string>();
+  for(const event of sorted){
+    if(event.kind!=='note')continue;
+    const change=parseStopChange(event);
+    if(change)referenced.add(change.id);
+    const target=event.data.target;
+    if(typeof target!=='string')continue;
+    if(target.startsWith(STOP_NOTE_PREFIX))referenced.add(target.slice(STOP_NOTE_PREFIX.length));
+    else if(!target.startsWith('__'))for(const old of legacy)if(old.day===event.data.day&&old.place.name===target)referenced.add(old.id);
+  }
+  for(const old of legacy){
+    if(!referenced.has(old.id)||byId.has(old.id))continue;
+    const stop:TripStop={...old.place,id:old.id,day:old.day,order:2000+stops.length,deleted:false,core:CORE_STOP_IDS.has(old.id),revision:old.id,legacy:true,routeOption:true};
+    stops.push(stop);byId.set(stop.id,stop);
+  }
   for(const event of sorted){
     if(event.kind!=='place')continue;
     const {name,note,free,lat,lon,photo,photoSource,photoCredit,photoLicense,category,time,address,estimatedCostAud}=event.data;
@@ -67,9 +86,17 @@ export function allTripStops(events:TripEvent[], baseline:Day[]=days):TripStop[]
       if(stop){stop.note=String(event.data.note);stop.revision=event.id;}
       continue;
     }
-    // Existing notes are keyed by name/day. Ignore reserved operation targets.
+    // Legacy name/day notes are associated with their original stop identities.
+    // Never attach one to a different new stop that happens to occupy its slot.
     if(typeof event.data.target==='string'&&!event.data.target.startsWith('__')){
-      for(const stop of stops)if(stop.day===event.data.day&&stop.name===event.data.target){stop.note=String(event.data.note);stop.revision=event.id;}
+      const target=event.data.target;
+      const oldIds=new Set(legacy.filter(item=>item.day===event.data.day&&item.place.name===target).map(item=>item.id));
+      for(const stop of stops){
+        const oldMatch=oldIds.has(stop.id) && (stop.legacy ? stop.day===event.data.day&&stop.name===target : true);
+        const familyMatch=!stop.id.startsWith('base-')&&!stop.id.startsWith('plan2-')&&stop.day===event.data.day&&stop.name===target;
+        const currentMatch=!oldIds.size&&stop.day===event.data.day&&stop.name===target;
+        if(oldMatch||familyMatch||currentMatch){stop.note=String(event.data.note);stop.revision=event.id;}
+      }
     }
   }
   return stops;
@@ -103,7 +130,7 @@ export function visibleDayNotes(events:TripEvent[],day:number):TripEvent[]{
 /** Original bookings do not change when a planning anchor is moved or removed. */
 export function currentDayAlert(day:Day,places:ReadonlyArray<{id:string}>):string|undefined {
   const hasReturn=places.some(place=>place.id==='base-6-0');
-  if(day.number===6&&!hasReturn)return 'The original rental-return stop was moved or removed from this day. The actual booking is not changed by editing the planner; confirm it directly with Hertz.';
-  if(day.number!==6&&hasReturn)return [day.alert,'The rental-return stop was moved in the planner only. Confirm the actual booking and branch hours directly with Hertz.'].filter(Boolean).join(' ');
+  if(day.number===21&&!hasReturn)return [day.alert,'The original rental-return stop was moved or removed from this day. Editing the planner does not change the booking; confirm it directly with Hertz.'].filter(Boolean).join(' ');
+  if(day.number!==21&&hasReturn)return [day.alert,'The rental-return stop was moved in the planner only. Confirm the actual booking and branch hours directly with Hertz.'].filter(Boolean).join(' ');
   return day.alert;
 }

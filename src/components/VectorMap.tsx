@@ -8,7 +8,7 @@ import { roadStops } from '@/lib/road-stops';
 import { OPENFREEMAP, proxyMapUrl } from '@/lib/map-resource';
 import type { SavedMap } from '@/lib/offline-maps';
 
-const fullBounds:[[number,number],[number,number]]=[[150.7,-34.2],[153.8,-27.3]];
+const fullBounds:[[number,number],[number,number]]=[[150.1,-34.3],[154,-26.3]];
 function regionBounds(region:SavedMap):[[number,number],[number,number]]{
   const [west,south,east,north]=region.bounds;return [[west,south],[east,north]];
 }
@@ -31,11 +31,12 @@ export default function VectorMap({day,styleName,region,online,showStops,tripSto
     map.on('error',()=>errorRef.current());
     map.on('load',()=>{
       map.addSource('trip-path',{type:'geojson',data:dataRef.current.line});
-      map.addLayer({id:'trip-path',type:'line',source:'trip-path',paint:{'line-color':'#e79e67','line-width':3,'line-opacity':.8,'line-dasharray':[2,2]}});
+      const loopColor:['match',['get',string],string,string,string,string,string,string,string]=['match',['get','loop'],'brisbane','#48ad9b','sydney','#e6b459','coast','#f28f7f','#9aa9a0'];
+      map.addLayer({id:'trip-path',type:'line',source:'trip-path',paint:{'line-color':loopColor,'line-width':3,'line-opacity':.85,'line-dasharray':[2,1]}});
       map.addSource('trip-days',{type:'geojson',data:dataRef.current.days});
-      map.addLayer({id:'trip-days',type:'circle',source:'trip-days',paint:{'circle-radius':6,'circle-color':'#e79e67','circle-stroke-width':2,'circle-stroke-color':'#ffffff'}});
+      map.addLayer({id:'trip-days',type:'circle',source:'trip-days',paint:{'circle-radius':5,'circle-color':loopColor,'circle-stroke-width':2,'circle-stroke-color':'#ffffff'}});
       map.addSource('trip-pins',{type:'geojson',data:dataRef.current.stops});
-      map.addLayer({id:'trip-pins',type:'circle',source:'trip-pins',paint:{'circle-radius':7,'circle-color':'#247565','circle-stroke-width':2,'circle-stroke-color':'#ffffff'}});
+      map.addLayer({id:'trip-pins',type:'circle',source:'trip-pins',paint:{'circle-radius':7,'circle-color':loopColor,'circle-opacity':['case',['get','option'],0.65,1],'circle-stroke-width':2,'circle-stroke-color':'#ffffff'}});
       map.addSource('road-stops',{type:'geojson',data:{type:'FeatureCollection',features:roadStops.map(stop=>({type:'Feature',properties:{id:stop.id},geometry:{type:'Point',coordinates:[stop.coordinates[1],stop.coordinates[0]]}}))}});
       map.addLayer({id:'road-stops',type:'circle',source:'road-stops',layout:{visibility:stopsRef.current?'visible':'none'},paint:{'circle-radius':5,'circle-color':'#4d80a3','circle-stroke-width':2,'circle-stroke-color':'#ffffff'}});
       map.on('click','road-stops',event=>{
@@ -55,7 +56,7 @@ export default function VectorMap({day,styleName,region,online,showStops,tripSto
         const feature=event.features?.[0];if(!feature||feature.geometry.type!=='Point')return;
         const [lon,lat]=feature.geometry.coordinates,name=String(feature.properties?.name||'Trip stop');
         const wrap=document.createElement('div'),title=document.createElement('strong'),text=document.createElement('p'),link=document.createElement('a');
-        title.textContent=name;text.textContent=`Day ${String(feature.properties?.day||'')}. Map pin is approximate; verify before travel.`;
+        title.textContent=name;text.textContent=`Day ${String(feature.properties?.day||'')}. ${feature.properties?.option?'Optional choice; not a required route. ':''}Map pin is approximate; verify before travel.`;
         link.textContent='Open in Maps (online)';link.href=mapsUrl(name,[lat,lon]);link.target='_blank';link.rel='noreferrer';wrap.append(title,text,link);
         new maplibregl.Popup().setLngLat([lon,lat]).setDOMContent(wrap).addTo(map);
       });
@@ -77,5 +78,5 @@ export default function VectorMap({day,styleName,region,online,showStops,tripSto
     else map.fitBounds(region?regionBounds(region):fullBounds,{padding:35,duration:500});
   },[day,region]);
   useEffect(()=>{const map=mapRef.current;if(map?.getLayer('road-stops'))map.setLayoutProperty('road-stops','visibility',showStops?'visible':'none');},[showStops]);
-  return <div ref={container} className="vector-map" role="region" aria-label="Interactive trip map. The lines connect planning points, not driving directions."/>;
+  return <div ref={container} className="vector-map" role="region" aria-label="Interactive trip map with three coloured planning loops. Optional choices are pins; lines are not driving directions."/>;
 }

@@ -88,6 +88,20 @@ test('administrator-provisioned rooms remain isolated and cannot be claimed by p
     assert.equal((await db.query("select id from public.aus_trip_itinerary where payload->>'kind'='base_day'")).rows.length,23); // No cross-room seed.
     await seedRoom(keyB);
     assert.equal((await db.query("select id from public.aus_trip_itinerary where payload->>'kind'='base_day'")).rows.length,46);
+    // Refresh only the bundled rows for already-provisioned rooms. Preserve the
+    // marker, every family event, timestamps and unrelated project data exactly.
+    await db.exec("insert into public.kairos_untouched values(7,'sentinel')");
+    await db.query("update public.aus_trip_itinerary set payload=jsonb_set(payload,'{day,title}',to_jsonb('Old plan'::text)) where room_id=$1 and id='longway-day-08-v1'",[hash(keyA)]);
+    const protectedRows=()=>db.query("select room_id,id,payload::text,created_at::text from public.aus_trip_itinerary where payload->>'kind'<>'base_day' order by room_id,id");
+    const before=(await protectedRows()).rows;
+    const refresh=await readFile('supabase/aus_trip_itinerary_refresh_v2.sql','utf8');
+    await db.exec(refresh);await db.exec(refresh);
+    assert.deepEqual((await protectedRows()).rows,before);
+    assert.deepEqual((await db.query('select * from public.kairos_untouched')).rows,[{id:7,value:'sentinel'}]);
+    for(const key of [keyA,keyB]){
+      const current=(await db.query<{day:unknown}>("select payload->'day' as day from public.aus_trip_itinerary where room_id=$1 and payload->>'kind'='base_day' order by id",[hash(key)])).rows.map(row=>row.day);
+      assert.deepEqual(current,days);
+    }
     await db.exec('set role anon');await header(keyB);
     assert.equal((await db.query("select id from public.aus_trip_itinerary where payload->>'kind'='base_day'")).rows.length,23);
     assert.equal((await db.query('select * from public.aus_trip_messages')).rows.length,0);

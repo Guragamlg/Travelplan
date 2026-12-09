@@ -4,6 +4,9 @@ export type MapRegion={id:string;name:string;bounds:Bounds};
 export const mapRegions:MapRegion[]=[
   {id:'brisbane',name:'Ipswich & Brisbane',bounds:[152.55,-27.83,153.20,-27.25]},
   {id:'gold-coast',name:'Gold Coast & hinterland',bounds:[153.15,-28.33,153.58,-27.75]},
+  {id:'sunshine-coast',name:'Sunshine Coast & Australia Zoo',bounds:[152.82,-26.98,153.18,-26.55]},
+  {id:'moreton-island',name:'Moreton Island',bounds:[153.26,-27.32,153.53,-26.92]},
+  {id:'stradbroke-island',name:'North Stradbroke Island',bounds:[153.22,-27.76,153.59,-27.38]},
   {id:'byron',name:'Byron Bay & Ballina',bounds:[153.30,-28.95,153.68,-28.45]},
   {id:'coffs',name:'Coffs Harbour',bounds:[152.88,-30.50,153.28,-30.12]},
   {id:'south-west-rocks',name:'South West Rocks & Kempsey',bounds:[152.70,-31.18,153.13,-30.78]},

@@ -52,7 +52,7 @@ export function agguContext(stops:TripStop[],events:TripEvent[],selectedDay:numb
   const reference=resolveTripDay(message),asked=reference&&'day' in reference?reference.day:selectedDay;
   const ordered=days.flatMap(day=>stopsForDay(stops,day.number));
   const prioritised=[...ordered.filter(stop=>stop.day===asked),...ordered.filter(stop=>stop.day===selectedDay&&stop.day!==asked),...ordered.filter(stop=>stop.day!==asked&&stop.day!==selectedDay)];
-  const stopValues:AgguContextStop[]=prioritised.map(stop=>({id:clean(stop.id,100),day:stop.day,name:clean(stop.name,100),note:clean(stop.note,500),kind:stop.kind,
+  const stopValues:AgguContextStop[]=prioritised.map(stop=>({id:clean(stop.id,100),day:stop.day,name:clean(`${stop.legacy?'[Previous plan: review] ':''}${stop.name}`,100),note:clean(stop.note,500),kind:stop.kind,
     ...(stop.time?{time:clean(stop.time,20)}:{}),...(stop.address?{address:clean(stop.address,150)}:{}),
     ...(stop.estimatedCostAud!==undefined?{estimatedCostAud:stop.estimatedCostAud}:{}),...(stop.free!==undefined?{free:stop.free}:{})}));
   const expenses:AgguContextExpense[]=visibleExpenses(events).map(event=>({description:clean(String(event.data.description),100),amount:Number(event.data.amount),category:clean(String(event.data.category),100),

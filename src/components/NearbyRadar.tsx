@@ -10,7 +10,7 @@ export function RadarResults({result,type}:{result:Result;type:RadarType}){
   return <div className="radar-results">{result.places.length?result.places.map(place=><article className="radar-result" key={place.id}>
     <div><strong>{place.name}</strong><p>{[place.brand&&place.brand!==place.name?place.brand:'',`~${place.distanceKm.toFixed(1)} km`,place.address].filter(Boolean).join(' · ')}</p>
       {type==='parking'&&<small>OSM tags: {place.charge||'rate unknown'} · {place.height?`height ${place.height}`:'clearance unknown'} · {place.fee?`fee: ${place.fee}`:'fee status unknown'}</small>}
-      {type==='fuel'&&<small>91 / E10 / diesel prices unavailable · verify fuel grades and prices.</small>}
+      {type==='fuel'&&<small>91 and 95 RON prices unavailable here · check the actual vehicle’s fuel label and current pump prices.</small>}
       {type==='food'&&<small>{place.dietary?.length?`OSM suggests ${place.dietary.join(' / ')}; verify directly.`:'Dietary details, prices and opening hours not verified.'}</small>}
     </div><a href={mapsUrl(place.name,[place.lat,place.lon])} target="_blank" rel="noreferrer" aria-label={`Open ${place.name} in Maps`}><ArrowUpRight size={16}/></a>
   </article>):<p className="form-help">No matches in the returned nearby places. Data may be incomplete; try another area or check a map.</p>}

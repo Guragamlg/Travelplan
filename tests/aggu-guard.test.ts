@@ -5,6 +5,7 @@ import {parseAgguTool,toolMatchesUserIntent} from '../src/lib/aggu-schema';
 import {localAggu} from '../src/lib/aggu-local';
 import {agguContext,resolveTripDay} from '../src/lib/aggu-context';
 import {allTripStops} from '../src/lib/trip-events';
+import {days} from '../src/lib/trip';
 import {encodeStopChange,DAY_NOTE_TARGET} from '../src/lib/trip-mutations';
 import type {TripEvent} from '../src/lib/storage';
 
@@ -34,21 +35,21 @@ test('dates are resolved in trip time, with Australian numeric and ordinal forma
 test('offline guide returns detailed current day state and never classifies arbitrary questions by keywords',()=>{
   const event=(id:string,kind:TripEvent['kind'],data:TripEvent['data'],second:number):TripEvent=>({id,kind,data,createdAt:`2026-12-01T00:00:${String(second).padStart(2,'0')}.000Z`});
   const added=event('place-test-one','place',{day:8,name:'Family picnic',note:'Bring water',free:true,time:'10:30'},1);
-  const deleted=event('delete-test-one','note',encodeStopChange(8,{op:'delete',id:'base-8-0'}),2);
-  const renamed=event('rename-test-one','note',encodeStopChange(8,{op:'update',id:'base-8-1',patch:{name:'Updated sanctuary',note:'Meet at the gate'}}),3);
+  const deleted=event('delete-test-one','note',encodeStopChange(8,{op:'delete',id:'plan2-08-bondi'}),2);
+  const renamed=event('rename-test-one','note',encodeStopChange(8,{op:'update',id:'plan2-08-luna',patch:{name:'Updated park',note:'Meet at the gate'}}),3);
   const shared=event('shared-test-one','note',{day:8,target:DAY_NOTE_TARGET,note:'Pack hats'},4);
   const expense=event('expense-test-one','expense',{day:8,description:'Parking',category:'Transport',amount:12.5},5);
   const events=[added,deleted,renamed,shared,expense],stops=allTripStops(events).filter(s=>!s.deleted);
   const reply=localAggu('What are we doing on 21st december','dad',1,stops,false,events).reply;
-  for(const text of ['Day 8','Monday, 21 December 2026','Gold Coast','Family picnic','Bring water','10:30','Updated sanctuary','Meet at the gate','Tallebudgera Creek','Burleigh Heads','Pack hats','A$12.50'])assert.ok(reply.includes(text),text);
-  assert.ok(!reply.includes('Dreamworld / WhiteWater World'));
+  for(const text of ['Day 8','Monday, 21 December 2026','Sydney / Blue Mountains','Family picnic','Bring water','10:30','Updated park','Meet at the gate','Scenic World','Merlin Pass','Pack hats','A$12.50'])assert.ok(reply.includes(text),text);
+  assert.ok(!reply.includes('Bondi Beach'));
   assert.match(localAggu('5 January 2028','dad',1,stops).reply,/outside this itinerary/i);
   const open=localAggu('solve homework','dad',1,stops).reply;assert.match(open,/hosted ai is unavailable/i);assert.doesNotMatch(open,/compass is set/i);
 });
 test('bounded provider context preserves all normal live stops and flags truncation',()=>{
   const stops=allTripStops([]);const result=agguContext(stops,[],1,'21st December');
-  assert.equal(result.stops.length,85);assert.equal(result.omitted.stops,0);
-  assert.equal(result.stops[0].day,8);assert.ok(result.stops.some(stop=>stop.note?.includes('water park')));
+  assert.equal(result.stops.length,days.reduce((total,day)=>total+day.places.length,0));assert.equal(result.omitted.stops,0);
+  assert.equal(result.stops[0].day,8);assert.ok(result.stops.some(stop=>stop.name.includes('Scenic World')));
   const many=Array.from({length:300},(_,i)=>({...stops[0],id:`extra-${i}`,name:`Extra ${i}`,day:(i%23)+1}));
   const limited=agguContext(many,[],1,'day 8');assert.ok(limited.stops.length<=250);assert.ok(limited.omitted.stops>0);
 });
