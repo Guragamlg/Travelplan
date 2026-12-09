@@ -36,7 +36,7 @@ All 23 dated days and the current visible stops are provided below. The current 
 function context(request:AgguRequest){
   const name=cleanProviderText(request.travellerName,60)||profileName(request.profile);
   const calendar=days.map(day=>({number:day.number,date:day.date,weekday:day.weekday,title:day.title,location:day.location,state:day.state,intro:day.intro,pace:day.pace,
-    alert:request.omitted.stops&&day.number===6?'The rental return is a booking; verify the current stop and branch hours.':currentDayAlert(day,request.stops),
+    alert:request.omitted.stops&&day.number===21?[day.alert,'The current stop list may be incomplete; verify the rental handover with Hertz.'].filter(Boolean).join(' '):currentDayAlert(day,request.stops.filter(stop=>stop.day===day.number)),
     stops:request.stops.filter(stop=>stop.day===day.number)}));
   return {profile:name,selectedDay:request.selectedDay,calendar,expenses:request.expenses,sharedDayNotes:request.notes,omitted:request.omitted};
 }

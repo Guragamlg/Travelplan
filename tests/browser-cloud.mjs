@@ -65,6 +65,8 @@ try{
   await pa.getByLabel('Private home base address').fill('PRIVATE CLOUD TEST ADDRESS');
   await pa.getByRole('button',{name:'Save privately'}).click();
   await pa.getByText('Saved on this device').waitFor();
+  await pa.getByLabel('Private Sydney Airbnb address').fill('PRIVATE SYDNEY CLOUD ADDRESS');
+  await pa.getByRole('button',{name:'Save Sydney address privately'}).click();
   await connection(pa);await pa.getByText('Setting up the family room for the first time?').click();
   await pa.getByRole('button',{name:'Generate a private family key'}).click();
   const invitation=(await pa.getByText('Private family key — anyone holding it can read and edit:').locator('..').locator('code').textContent()).trim();
@@ -141,10 +143,11 @@ try{
   const latest=[...events.values()].find(event=>event.data.message==='Two tabs, one alert');assert.ok(latest);
   assert.equal(notify.filter(id=>id===latest.id).length,1);
   assert.equal(events.size,new Set(events.keys()).size);await second.close();
-  assert.ok(!JSON.stringify([...events.values()]).includes('PRIVATE CLOUD TEST ADDRESS'),'private address must not enter the family room');
+  assert.ok(!JSON.stringify([...events.values()]).includes('PRIVATE CLOUD TEST ADDRESS')&&!JSON.stringify([...events.values()]).includes('PRIVATE SYDNEY CLOUD ADDRESS'),'private addresses must not enter the family room');
   await pb.getByRole('button',{name:'Family',exact:true}).click();
   await pb.getByLabel('Private home base address').waitFor();
   assert.equal(await pb.getByLabel('Private home base address').inputValue(),'');
+  assert.equal(await pb.getByLabel('Private Sydney Airbnb address').inputValue(),'');
   assert.deepEqual(errors,[]);
   console.log('Mocked two-phone cloud test passed: private join, offline assistant updates, move/undo reconciliation, push retry, no import echo and cross-tab deduplication.');
 }finally{await a.close();await b.close();await browser.close();}

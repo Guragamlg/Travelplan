@@ -30,13 +30,13 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
   const [messages,setMessages]=useState<Message[]>([]),[input,setInput]=useState(''),[busy,setBusy]=useState(false);
   const [override,setOverride]=useState(false),[session,setSession]=useState<string|undefined>();
   const [pending,setPending]=useState<Pending|null>(null),[confirmCore,setConfirmCore]=useState(false),[lastUndo,setLastUndo]=useState<Undo|null>(null),[notice,setNotice]=useState('');
-  const version=useRef(0),counter=useRef(0),end=useRef<HTMLDivElement>(null);
+  const version=useRef(0),counter=useRef(0),historyCutoff=useRef(0),end=useRef<HTMLDivElement>(null);
   const profile=profileIds.includes(activeProfileId||'')?activeProfileId!:'family',profileKey=activeProfileId||'family';
   const travellerName=(activeProfile?.name||'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').slice(0,60);
   const projected=useMemo(()=>allTripStops(events),[events]);
   const stops=useMemo(()=>projected.filter(stop=>!stop.deleted),[projected]);
   useEffect(()=>{
-    version.current++;setMessages([]);setPending(null);setLastUndo(null);setInput('');setBusy(false);setNotice('');
+    version.current++;historyCutoff.current=0;setMessages([]);setPending(null);setLastUndo(null);setInput('');setBusy(false);setNotice('');
     try{const saved=JSON.parse(sessionStorage.getItem(storageKey(profileKey))||'{}');setOverride(saved.override===true);setSession(typeof saved.session==='string'?saved.session:undefined);}catch{setOverride(false);setSession(undefined);}
   },[profileKey]);
   useEffect(()=>{if(open)end.current?.scrollIntoView({block:'nearest'});},[messages,pending,open]);
@@ -78,7 +78,7 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
       // An override enabled while offline is explicitly re-issued for the server.
       const sent=enabled&&!token&&!command.unlock?`Agam: ${message}`:message;
       const trip=agguContext(projected,events,selectedDay,question);
-      const response=await fetch('/api/aggu-ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:sent,profile,travellerName,selectedDay,...trip,override:enabled,session:token,history:messages.slice(-10).map(item=>({role:item.role,text:item.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').slice(0,800)}))})});
+      const response=await fetch('/api/aggu-ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:sent,profile,travellerName,selectedDay,...trip,override:enabled,session:token,history:messages.filter(item=>item.id>historyCutoff.current).slice(-10).map(item=>({role:item.role,text:item.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').slice(0,800)}))})});
       let result:Record<string,any>;try{result=await response.json();}catch{throw new Error('Invalid assistant response');}
       if(run!==version.current)return;
       if(!response.ok){
@@ -151,7 +151,9 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
       setNotice(`${lastUndo.label} undone on this device. The compensating update will sync with the family room.`);say('assistant',`${lastUndo.label} undone.`,'saved locally');setLastUndo(null);
     }catch(error){setNotice(error instanceof Error?error.message:'Could not undo that change.');}
   };
-  const relock=()=>{version.current++;setBusy(false);saveSession(false);setPending(null);setNotice('Trip-only mode is back on.');say('assistant','My compass is back on the Australia trip.','trip-only');};
+  // Keep the visible transcript, but do not send open-topic conversation history
+  // to a provider after returning to trip-only mode. This is not authentication.
+  const relock=()=>{version.current++;historyCutoff.current=counter.current;setBusy(false);saveSession(false);setPending(null);setNotice('Trip-only mode is back on.');say('assistant','My compass is back on the Australia trip.','trip-only');};
   return <>
     <button className="aggu-launch" onClick={onOpen} aria-label="Open Aggu’s AI"><span><Sparkles size={18}/></span><b>Ask Aggu’s AI</b></button>
     {open&&<Dialog variant="aggu" title="Aggu’s AI" subtitle={`Your family trip co-pilot${activeProfile?.name?` · ${activeProfile.name}`:''}`} onClose={onClose}>

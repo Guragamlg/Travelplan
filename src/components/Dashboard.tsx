@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, CalendarDays, MapPin, Route, Sparkles, UsersRound } from 'lucide-react';
-import { chapters } from '@/lib/trip';
+import { chapters, days } from '@/lib/trip';
 import { Label, Photo } from './ui';
 import { ProfileDashboard } from './ProfileDashboard';
 
@@ -47,7 +47,7 @@ export function Dashboard({selectedDay,onItinerary,onRoute,onGuide,onSync,onAI,o
     <section className="section-block chapter-section">
       <div className="section-heading"><div><Label>THE ROAD AHEAD <span className="label-dash">—</span> 7 LITTLE CHAPTERS</Label><h2>A little bit of <em>everything.</em></h2><p>Good places, great company, and plenty of room for the unexpected.</p></div><button className="all-link" onClick={() => onItinerary(1)}>VIEW ALL 23 DAYS <ArrowUpRight size={15}/></button></div>
       <div className="feature-grid">
-        {featured.map((chapter,index) => <button className="feature-card" key={chapter.id} onClick={() => onItinerary(chapter.id === 2 ? 3 : chapter.id === 3 ? 7 : 12)}>
+        {featured.map((chapter,index) => <button className="feature-card" key={chapter.id} onClick={() => onItinerary(days.find(day=>day.chapter===chapter.id)?.number || 1)}>
           <div className="feature-image"><Photo name={chapter.image} alt="" loading="lazy"/><span className="photo-tag">{chapter.dates}</span><span className="feature-arrow"><ArrowUpRight size={17}/></span></div>
           <div className="feature-body"><div className="feature-kicker"><span>0{index + 1} / {chapter.days.toUpperCase()}</span><MapPin size={13}/></div><h3>{chapter.title}</h3><p>{chapter.location}</p></div>
         </button>)}

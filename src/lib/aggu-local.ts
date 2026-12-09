@@ -12,11 +12,11 @@ function daySummary(dayNumber:number,stops:AgguContextStop[],events:TripEvent[])
   const details=onDay.map(stop=>{
     const fields=[stop.time?`Time: ${stop.time}`:'',stop.note||'',stop.address?`Address: ${stop.address}`:'',
       stop.estimatedCostAud!==undefined?`Estimate: A$${stop.estimatedCostAud.toFixed(2)}`:''].filter(Boolean);
-    return `${stop.name}${fields.length?` — ${fields.join(' · ')}`:''}`;
+    return `${'legacy' in stop&&stop.legacy===true?'[Previous plan: review] ':''}${stop.name}${fields.length?` — ${fields.join(' · ')}`:''}`;
   });
   const notes=visibleDayNotes(events,dayNumber).map(event=>String(event.data.note)).filter(Boolean);
   const expenses=visibleExpenses(events).filter(event=>event.data.day===dayNumber);
-  const alert=currentDayAlert(day,stops);
+  const alert=currentDayAlert(day,onDay);
   return [`Day ${dayNumber} · ${day.weekday}, ${date} · ${day.location} — ${day.title}.`,day.intro,`Pace: ${day.pace}.`,
     details.length?`Current plan: ${details.join('; ')}.`:'There are no stops currently on this day.',
     alert?`Important: ${alert}`:'',notes.length?`Shared day notes: ${notes.join('; ')}.`:'',
@@ -58,9 +58,9 @@ export function localAggu(message:string,_profile:string,selectedDay:number,stop
     if(type){const toolCall=parseAgguTool('search_nearby_for_dad',{type});if(toolCall)return {reply:`Let’s look for ${type} around the selected day.`,toolCall};}
   }
   if(reference||/\b(?:selected day|this day|today’s plan|today's plan|our itinerary)\b/i.test(message))return {reply:daySummary(day,stops,events)};
-  if(/\b(fuel|petrol|diesel)\b/i.test(message))return {reply:'For current 91, E10 and diesel prices, open Petrol Spy or NSW FuelCheck from Dad’s dashboard. I can find nearby stations, but I won’t invent a price.'};
+  if(/\b(fuel|petrol|diesel)\b/i.test(message))return {reply:'For 91 and 95 RON prices, compare Petrol Spy or NSW FuelCheck and keep notes in Dad’s dashboard. The 2026 RAV4 specifies 95 RON; rental vehicles vary, so check the actual fuel-door label and manual. I won’t invent pump prices.'};
   if(/\b(parking|park\s*n|car\s*park)\b/i.test(message))return {reply:'Springfield Central has commuter park-and-ride parking. Conditions and availability can change; check signs, clearance and the official source before leaving the car.'};
-  if(/\b(hertz|rental)\b/i.test(message))return {reply:'Original booking plan: Hertz Ipswich Downtown, 501 Warwick Road, Yamanto (BNEW01): pickup is planned for 16 December at 8:30 am and return for 19 December at 10 am AEST. Treat 11 am as the planning cutoff and confirm directly. Planner edits do not change the booking.'};
-  if(/\b(demerit|road\s+rules|time\s+zone)\b/i.test(message))return {reply:'NSW is one hour ahead of Queensland during this trip. NSW double demerits apply 24 December 2026–3 January 2027 for specified offences. Check Transport for NSW for current rules.'};
+  if(/\b(hertz|rental)\b/i.test(message))return {reply:'The Toyota RAV4 Hybrid is planned for pickup on the morning of 16 December and return on Sunday 3 January. Hertz Ipswich Downtown, 501 Warwick Road, Yamanto is normally closed Sunday; confirm an authorised key drop, airport return or Monday handover. Planner edits do not change the booking.'};
+  if(/\b(demerit|road\s+rules|time\s+zone)\b/i.test(message))return {reply:'NSW is one hour ahead of Queensland during this trip. NSW double demerits apply 24 December 2026–3 January 2027 for specified offences; the 19–22 December Sydney drive is before that period. Queensland applies double points year-round for specified repeat offences within 12 months. Check official rules.'};
   return {reply:override?'Override is active, but hosted AI is unavailable. The local guide can show the current itinerary for a date or numbered day.':'Hosted AI is unavailable, so I can’t answer that open-ended question here. The local guide can show the current itinerary for a date or numbered day, or handle an explicit trip change.'};
 }

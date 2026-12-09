@@ -22,21 +22,15 @@ export function calendarText(day: Day, sharedNotes:string[]=[]): string {
   const start = day.date.replaceAll('-', '');
   const endDate = new Date(`${day.date}T12:00:00Z`); endDate.setUTCDate(endDate.getUTCDate() + 1);
   const end = endDate.toISOString().slice(0, 10).replaceAll('-', '');
-  const description = `${day.intro}\n\n${day.places.map(place => `${place.time?`${place.time} `:''}${place.name}: ${place.note}`).join('\n')}${sharedNotes.length?`\n\nShared notes:\n${sharedNotes.join('\n')}`:''}\n\nTimes and opening hours can change.`;
-  const returnHere=day.places.some(place=>'id' in place ? place.id==='base-6-0' : place.name==='Hertz Ipswich Downtown');
+  const description = `${day.intro}${day.alert?`\n\nPlanning note: ${day.alert}`:''}\n\n${day.places.map(place => `${'legacy' in place&&place.legacy===true?'[Previous plan: review] ':''}${place.time?`${place.time} `:''}${place.name}: ${place.note}`).join('\n')}${sharedNotes.length?`\n\nShared notes:\n${sharedNotes.join('\n')}`:''}\n\nTimes and opening hours can change.`;
   return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//The Long Way//Family Road Trip//EN','CALSCALE:GREGORIAN','BEGIN:VEVENT',
     `UID:longway-day-${day.number}-${start}@family-trip`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}`,
     `DTSTART;VALUE=DATE:${start}`, `DTEND;VALUE=DATE:${end}`, `SUMMARY:${escapeICS(`Day ${day.number}: ${day.title}`)}`,
     `LOCATION:${escapeICS(day.location)}`, `DESCRIPTION:${escapeICS(description)}`,
     'BEGIN:VALARM','ACTION:DISPLAY','TRIGGER:-PT12H',`DESCRIPTION:${escapeICS(`Day ${day.number}: ${day.title}`)}`,'END:VALARM',
-    'END:VEVENT',
-    ...(day.date==='2026-12-19' && returnHere ? ['BEGIN:VEVENT',
-      'UID:longway-hertz-return-20261219@family-trip',`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z')}`,
-      'DTSTART:20261219T000000Z','DTEND:20261219T003000Z','SUMMARY:Hertz Ipswich return - 10 am Brisbane time',
-      `LOCATION:${escapeICS('Hertz Ipswich Downtown, 501 Warwick Road, Yamanto QLD')}`,
-      'DESCRIPTION:Return at 10 am. Treat 11 am as the hard planning cutoff; confirm hours directly.',
-      'BEGIN:VALARM','ACTION:DISPLAY','TRIGGER:-PT45M','DESCRIPTION:Leave for Hertz return - 9:15 am Brisbane time','END:VALARM','END:VEVENT'] : []),
-    'END:VCALENDAR',''].map(foldICS).join('\r\n');
+    // Sunday return has no confirmed time or location arrangement. An all-day
+    // reminder is safer than fabricating an appointment at a closed counter.
+    'END:VEVENT','END:VCALENDAR',''].map(foldICS).join('\r\n');
 }
 export function downloadCalendar(day: Day, sharedNotes:string[] = []) {
   const blob = new Blob([calendarText(day,sharedNotes)], {type:'text/calendar;charset=utf-8'});
@@ -102,7 +96,7 @@ export function createTripPDF(events:TripEvent[] = []): jsPDF {
       section.line(day.intro,9);section.gap(2);
       const projectedPlaces=stopsForDay(projection,day.number);
       for(const place of projectedPlaces){
-        section.ensure(14);section.line(`${place.time?`${place.time}  `:''}${place.name}${place.free?' [FREE]':''}`,9,true,[48,61,54],{indent:3});
+        section.ensure(14);section.line(`${place.legacy?'[PREVIOUS PLAN - REVIEW]  ':''}${place.time?`${place.time}  `:''}${place.name}${place.free?' [FREE]':''}`,9,true,[48,61,54],{indent:3});
         section.line(place.note,9,false,[72,85,75],{indent:3});
         if(place.address||place.estimatedCostAud!==undefined)section.line([place.address,place.estimatedCostAud!==undefined?`Estimate: A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' | '),9,false,[72,85,75],{indent:3});
       }

@@ -35,7 +35,7 @@ test('semantic relevance and off-topic questions both reach Gemini with all 23 l
   const restore=environment({GEMINI_API_KEY:'test-server-key'}),oldFetch=globalThis.fetch;
   const ev=(id:string,kind:TripEvent['kind'],data:TripEvent['data'],second:number):TripEvent=>({id,kind,data,createdAt:`2026-12-01T00:00:${String(second).padStart(2,'0')}.000Z`});
   const events=[ev('place-picnic','place',{day:8,name:'Family picnic',note:'Bring water',free:true},1),
-    ev('remove-themepark','note',encodeStopChange(8,{op:'delete',id:'base-8-0'}),2),
+    ev('remove-bondi','note',encodeStopChange(8,{op:'delete',id:'plan2-08-bondi'}),2),
     ev('day-note-picnic','note',{day:8,target:DAY_NOTE_TARGET,note:'Meet at noon'},3),
     ev('expense-picnic','expense',{day:8,description:'Parking',category:'Transport',amount:10},4)];
   const trip=agguContext(allTripStops(events),events,1,'21st december'),seen:string[]=[];
@@ -45,8 +45,8 @@ test('semantic relevance and off-topic questions both reach Gemini with all 23 l
     assert.match(system,/Judge relevance semantically/);assert.match(system,/indirectly useful/);assert.match(system,/isolated algebra homework/);
     assert.equal(context.profile,'Dad');assert.equal(context.calendar.length,23);
     assert.equal(context.calendar[0].date,'2026-12-14');assert.equal(context.calendar[22].date,'2027-01-05');
-    assert.equal(context.calendar[7].location,'Gold Coast');assert.ok(context.calendar[7].stops.some((s:any)=>s.name==='Family picnic'&&s.note==='Bring water'));
-    assert.ok(!context.calendar[7].stops.some((s:any)=>s.id==='base-8-0'));assert.equal(context.sharedDayNotes[0].text,'Meet at noon');assert.equal(context.expenses[0].amount,10);
+    assert.equal(context.calendar[7].location,'Sydney / Blue Mountains');assert.ok(context.calendar[7].stops.some((s:any)=>s.name==='Family picnic'&&s.note==='Bring water'));
+    assert.ok(!context.calendar[7].stops.some((s:any)=>s.id==='plan2-08-bondi'));assert.equal(context.sharedDayNotes[0].text,'Meet at noon');assert.equal(context.expenses[0].amount,10);
     assert.ok(sent.contents.some((turn:any)=>turn.parts.some((part:any)=>part.text==='We are discussing the trip.')));
     assert.ok(!('temperature' in sent.generationConfig));assert.ok(!('thinkingBudget' in sent.generationConfig));
     const last=sent.contents.flatMap((turn:any)=>turn.parts).at(-1).text as string;seen.push(last.split('Current user question: ').at(-1)!);
@@ -59,6 +59,17 @@ test('semantic relevance and off-topic questions both reach Gemini with all 23 l
     }
     assert.deepEqual(seen,['What are we doing on 21st december','What should I wear?','What about the following morning?','Solve my algebra homework']);
   }finally{globalThis.fetch=oldFetch;restore();}
+});
+test('truncated assistant context keeps the Sunday rental warning without claiming a missing stop was removed',async()=>{
+  const restore=environment({GEMINI_API_KEY:'test-key'}),oldFetch=globalThis.fetch;
+  globalThis.fetch=async (_url,init)=>{
+    const sent=JSON.parse(String(init?.body)),returnDay=currentContext(sent).calendar[20];
+    assert.match(returnDay.alert,/normally closed Sunday/);assert.match(returnDay.alert,/may be incomplete/);
+    assert.doesNotMatch(returnDay.alert,/moved or removed/);
+    return answer('Check the rental handover.');
+  };
+  try{const result=await (await call({...base,message:'When is the rental return?',omitted:{stops:1,expenses:0,notes:0}})).json();assert.equal(result.provider,'Gemini');}
+  finally{globalThis.fetch=oldFetch;restore();}
 });
 test('override is issued explicitly, signed and re-lockable',async()=>{
   const restore=environment({GEMINI_API_KEY:'test-key'}),oldFetch=globalThis.fetch;const prompts:string[]=[];

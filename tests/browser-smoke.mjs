@@ -91,8 +91,19 @@ try {
   await d.getByRole('button',{name:'Day by day'}).click();
   await d.locator('.day-index-item').first().waitFor();
   assert.equal(await d.locator('.day-index-item').count(),23);
-  await d.getByRole('button',{name:/Keys back, family time/}).click();
-  assert.equal(await d.locator('.day-photo-content h2').textContent(),'Keys back, family time');
+  await d.getByRole('button',{name:/One big road to Sydney/}).click();
+  assert.equal(await d.locator('.day-photo-content h2').textContent(),'One big road to Sydney');
+  assert.equal(await d.locator('.stop-item').filter({hasText:/break [123]/}).count(),3);
+  await d.getByRole('button',{name:/Hello, Sydney Harbour/}).click();
+  const manly=d.locator('.stop-item').filter({has:d.getByRole('heading',{name:'Manly ferry',exact:true})});
+  const taronga=d.locator('.stop-item').filter({has:d.getByRole('heading',{name:'Taronga Zoo · alternative',exact:true})});
+  assert.match(await manly.getByRole('link',{name:/Maps/}).getAttribute('href'),/-33\.8028%2C151\.2868/);
+  assert.match(await taronga.getByRole('link',{name:/Maps/}).getAttribute('href'),/-33\.843%2C151\.241/);
+  await d.getByRole('button',{name:/The flexible way home/}).click();
+  await d.getByRole('button',{name:'Add Coffs Harbour Overnight'}).click();
+  await d.locator('.shared-day-notes').getByText(/Optional Coffs Harbour overnight/).waitFor();
+  await d.getByRole('button',{name:/Added · remove note/}).click();
+  assert.equal(await d.locator('.shared-day-notes').count(),0);
   await desktop.close();
 
   const a=await browser.newContext(options), b=await browser.newContext(options);
@@ -103,7 +114,7 @@ try {
   assert.deepEqual(await pa.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]),[390,390]);
   await waitSaved(pa);await closeDialog(pa);await waitSaved(pb);await closeDialog(pb);
   const cache=await pa.evaluate(async()=>({names:await caches.keys(),icon:!!(await caches.match('/icons/icon.svg'))}));
-  assert.ok(cache.names.includes('long-way-shell-v11'));assert.equal(cache.icon,true);
+  assert.ok(cache.names.includes('long-way-shell-v12'));assert.equal(cache.icon,true);
 
   // Preferences remain reachable on a phone and survive the local reload.
   await pa.getByRole('button',{name:'Settings: switch profile and preferences'}).click();
@@ -114,6 +125,11 @@ try {
   await pa.getByText('Saved on this device').waitFor();
   const baseMap=await pa.getByRole('link',{name:'Map the suburb only'}).getAttribute('href');
   assert.ok(baseMap.includes('Deebing'));assert.ok(!decodeURIComponent(baseMap).includes('PRIVATE TEST ADDRESS 123'));
+  await pa.getByLabel('Private Sydney Airbnb address').fill('PRIVATE SYDNEY TEST ADDRESS 456');
+  await pa.getByRole('button',{name:'Save Sydney address privately'}).click();
+  assert.match(await pa.getByLabel('Private Sydney Airbnb address').inputValue(),/PRIVATE SYDNEY/);
+  const sydneyMap=await pa.getByRole('link',{name:'Map Sydney only'}).getAttribute('href');
+  assert.ok(!decodeURIComponent(sydneyMap).includes('PRIVATE SYDNEY TEST ADDRESS 456'));
   // Enough updates to exercise QR pagination rather than just a single code.
   for(let i=0;i<35;i++)await pa.getByRole('button',{name:/^Hungry/}).first().click();
   await sendPing(pa,'Alpha update');
@@ -151,10 +167,10 @@ try {
   const [ics]=await Promise.all([pa.waitForEvent('download'),pa.getByRole('button',{name:'Download calendar reminder'}).click()]);
   const calendar=(await readFile(await ics.path())).toString('utf8');
   assert.match(calendar,/DTSTART;VALUE=DATE:20261214/);assert.match(calendar,/Family detour/);assert.match(calendar,/BEGIN:VALARM/);
-  assert.ok(!calendar.includes('PRIVATE TEST ADDRESS 123'),'private address must not enter calendar exports');
+  assert.ok(!calendar.includes('PRIVATE TEST ADDRESS 123')&&!calendar.includes('PRIVATE SYDNEY TEST ADDRESS 456'),'private addresses must not enter calendar exports');
   const [pdf]=await Promise.all([pa.waitForEvent('download'),pa.getByRole('button',{name:'Master trip PDF'}).click()]);
   const pdfText=(await readFile(await pdf.path())).toString('latin1');assert.match(pdfText,/Family detour/);assert.match(pdfText,/DAY 23 \| 2027-01-05/);
-  assert.ok(!pdfText.includes('PRIVATE TEST ADDRESS 123'),'private address must not enter PDF exports');
+  assert.ok(!pdfText.includes('PRIVATE TEST ADDRESS 123')&&!pdfText.includes('PRIVATE SYDNEY TEST ADDRESS 456'),'private addresses must not enter PDF exports');
   await pa.getByRole('button',{name:'Route',exact:true}).click();await pa.locator('.schematic-map').waitFor();assert.equal(await pa.locator('.schematic-map').count(),1);assert.equal(await pa.getByRole('button',{name:'Detailed map'}).isDisabled(),true);
 
   await pa.getByRole('button',{name:/Connection status/}).click();await pb.getByRole('button',{name:/Connection status/}).click();
@@ -171,8 +187,9 @@ try {
   await pa.getByRole('button',{name:'Family',exact:true}).click();await pa.getByText('Bravo update',{exact:true}).waitFor();
   await pb.getByRole('button',{name:'Family',exact:true}).click();await pb.getByText('Alpha update',{exact:true}).waitFor();
   assert.equal(await pb.getByLabel('Private home base address').inputValue(),'');
+  assert.equal(await pb.getByLabel('Private Sydney Airbnb address').inputValue(),'');
   const imported=await pb.evaluate(()=>new Promise((resolve,reject)=>{const q=indexedDB.open('long-way-trip-v1');q.onsuccess=()=>{const db=q.result;const r=db.transaction('events').objectStore('events').getAll();r.onsuccess=()=>{resolve(JSON.stringify(r.result));db.close();};r.onerror=()=>reject(r.error);};q.onerror=()=>reject(q.error);}));
-  assert.ok(!imported.includes('PRIVATE TEST ADDRESS 123'));
+  assert.ok(!imported.includes('PRIVATE TEST ADDRESS 123')&&!imported.includes('PRIVATE SYDNEY TEST ADDRESS 456'));
 
   // Restore browser networking: Chromium's offline emulation also disables local ICE.
   // The app itself uses no ICE servers or signalling service.
@@ -208,7 +225,7 @@ try {
   // Simulate a previously installed worker, then update it. Readiness must wait
   // for activation, and fetches must ignore unrelated/older caches.
   const upgrade=await browser.newContext(options);await configure(upgrade);
-  const oldWorker=(await readFile('public/sw.js','utf8')).replaceAll('long-way-shell-v11','long-way-shell-v3');
+  const oldWorker=(await readFile('public/sw.js','utf8')).replaceAll('long-way-shell-v12','long-way-shell-v3');
   await upgrade.route('**/sw.js',route=>route.fulfill({status:200,contentType:'application/javascript',body:oldWorker}));
   const up=await upgrade.newPage();up.on('pageerror',error=>errors.push(error.message));
   await up.goto(`${base}/manifest.webmanifest`);
@@ -223,7 +240,7 @@ try {
   await up.getByRole('button',{name:'Retry'}).click();
   await up.getByText('Guide saved offline').waitFor({timeout:45000});
   const upgraded=await up.evaluate(async()=>({keys:await caches.keys(),state:(await navigator.serviceWorker.getRegistration()).active.state}));
-  assert.equal(upgraded.state,'activated');assert.ok(upgraded.keys.includes('long-way-shell-v11'));assert.ok(!upgraded.keys.includes('long-way-shell-v3'));
+  assert.equal(upgraded.state,'activated');assert.ok(upgraded.keys.includes('long-way-shell-v12'));assert.ok(!upgraded.keys.includes('long-way-shell-v3'));
   await upgrade.setOffline(true);
   assert.match(await up.evaluate(async()=>(await fetch('/icons/icon.svg')).text()),/<svg/);
   await up.reload({waitUntil:'domcontentloaded'});await up.getByRole('heading',{name:/The long way/}).waitFor();
