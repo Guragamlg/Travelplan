@@ -154,14 +154,15 @@ test('requested batch alerts require a saved valid room event and survive older 
     assert.equal((await roomApi(request({key:keyA,action:'write',events:[older]}))).status,200);
     assert.equal(aiBatchHistory([event,older])[0].accepted,true);
     response=await notify();assert.equal(response.status,200);assert.equal(sent.length,2,'retry remains possible with the same tag');
-    const quiet=planAgguBatch({events:[event,older],calls:[{name:'post_family_note',args:{message:'No alert'}}],userMessage:'Post a family note',author:'Dad'});
-    await roomApi(request({key:keyA,action:'write',events:[quiet.event]}));
-    assert.equal((await pushApi(request({key:keyA,action:'notify',kind:'note',eventId:quiet.event.id}))).status,409);
+    const ordinary=planAgguBatch({events:[event,older],calls:[{name:'post_family_note',args:{message:'A private message for the board'}}],userMessage:'Post a family note',author:'Dad'});
+    await roomApi(request({key:keyA,action:'write',events:[ordinary.event]}));
+    assert.equal((await pushApi(request({key:keyA,action:'notify',kind:'note',eventId:ordinary.event.id}))).status,200);
+    assert.deepEqual(JSON.parse(sent.at(-1)!.payload),{title:'The Long Way · family update',body:'The family updated the trip. Open the guide for details.',path:'/',tag:ordinary.event.id});
     const invalid={...planned.batch,notify:['not-a-child']};
     const malformed={...event,id:'malformed-batch',data:encodeAgguBatch(invalid)};
     mock.tables.get('aus_trip_itinerary')!.push({room_id:hashText(keyA),id:malformed.id,payload:malformed});
     assert.equal((await pushApi(request({key:keyA,action:'notify',kind:'note',eventId:malformed.id}))).status,400);
-    assert.equal(sent.length,2,'unrequested or invalid batches never fan out');
+    assert.equal(sent.length,3,'invalid batches never fan out');
   }finally{globalThis.fetch=oldFetch;webpush.sendNotification=oldSend;restoreEnv();}
 });
 

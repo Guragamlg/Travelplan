@@ -2,7 +2,7 @@
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { bindCloudRoom, loadCloudRoomBinding, mergeEvents, validEvent, type TripEvent } from '@/lib/storage';
-import { decodeAgguBatch, isAgguBatch } from '@/lib/aggu-batch';
+import { isAgguBatch } from '@/lib/aggu-batch';
 import { safeSharedEvent } from '@/lib/validate-shared-event';
 import { normalizeRoomKey, roomBroadcastTopic, roomFingerprint, validRoomKey } from '@/lib/room-key';
 import { useTrip } from './TripContext';
@@ -58,9 +58,9 @@ export function CloudProvider({children}:{children:React.ReactNode}) {
     const created=(event:Event)=>{
       const value=(event as CustomEvent).detail, current=connectedRef.current;
       if(!current||!validEvent(value)||!['ping','place','note'].includes(value.kind))return;
-      // Only explicitly requested, fully validated batch alerts are queued.
-      // Ordinary batch edits and imports never create a family notification.
-      if(isAgguBatch(value)&&(!safeSharedEvent(value)||!decodeAgguBatch(value)?.notify.length))return;
+      // A coordinated change gets one standard room alert, never one per
+      // child. Imports do not dispatch this local-creation event.
+      if(isAgguBatch(value)&&!safeSharedEvent(value))return;
       const enqueue=()=>{const pending=readOutbox();if(!pending.some(item=>item.room===current.room&&item.id===value.id))writeOutbox([...pending,{room:current.room,id:value.id}]);};
       // Serialize producers with the sender so two tabs cannot overwrite each
       // other's localStorage outbox updates. Push remains best-effort on older browsers.
@@ -104,8 +104,8 @@ export function CloudProvider({children}:{children:React.ReactNode}) {
           for(const item of pending){
             if(!active)break;
             const event=combined.find(value=>value.id===item.id);if(!event)continue;
-            if(isAgguBatch(event)&&(!safeSharedEvent(event)||!decodeAgguBatch(event)?.notify.length)){
-              // Do not retry stale or malformed entries from older builds.
+            if(isAgguBatch(event)&&!safeSharedEvent(event)){
+              // Do not retry malformed entries from older builds.
               writeOutbox(readOutbox().filter(x=>!(x.room===room&&x.id===item.id)));continue;
             }
             try{

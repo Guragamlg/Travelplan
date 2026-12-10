@@ -211,14 +211,17 @@ try{
   await pa.getByRole('button',{name:'Open Aggu’s AI'}).click();await pa.getByLabel('Ask Aggu’s AI').fill('Add Cloud detailed lookout to day 3');await pa.getByRole('button',{name:'Send message'}).click();
   const check=pa.getByLabel('This image matches; use it for this stop.');await check.waitFor();await check.check();
   const photoWritten=pa.waitForResponse(response=>response.url().endsWith('/api/room')&&response.request().method()==='POST'&&response.ok()&&response.request().postDataJSON().action==='write'&&response.request().postDataJSON().events?.some(event=>children(event).some(child=>child.data.name==='Cloud detailed lookout')),{timeout:20000});
+  const photoAlert=pa.waitForResponse(response=>{if(!response.url().endsWith('/api/push')||!response.ok()||response.request().method()!=='POST')return false;
+    const body=response.request().postDataJSON();return body.action==='notify'&&children(events.get(body.eventId)).some(child=>child.data.name==='Cloud detailed lookout');},{timeout:20000});
   await pa.getByRole('button',{name:'Apply change'}).click();await photoWritten;
   const envelope=[...events.values()].find(event=>children(event).some(child=>child.data.name==='Cloud detailed lookout'));
   const photoEvent=children(envelope).find(event=>event.data.name==='Cloud detailed lookout');assert.ok(Object.keys(envelope.data).length<=15);assert.ok(Object.keys(photoEvent.data).length>15);assert.equal(photoEvent.data.photoLicenseUrl,photo.licenseUrl);
-  assert.deepEqual(batch(envelope).notify,[]);await pa.waitForTimeout(400);assert.equal(notify.filter(id=>id===envelope.id).length,0,'ordinary coordinated changes do not send unrequested alerts');
+  assert.deepEqual(batch(envelope).notify,[]);await photoAlert;assert.equal(notify.filter(id=>id===envelope.id).length,1,'ordinary coordinated changes get one general room alert');
   await pa.getByRole('button',{name:'Close',exact:true}).click();await pb.getByRole('button',{name:'Days',exact:true}).click();await pb.getByRole('button',{name:/Koalas, lookouts/}).click();
   await pb.evaluate(()=>window.dispatchEvent(new Event('focus')));
   const sharedPhoto=pb.locator('.stop-item').filter({has:pb.getByRole('heading',{name:/Cloud detailed lookout/})});await sharedPhoto.waitFor({timeout:20000});
   assert.match(await sharedPhoto.textContent(),/Mock Photographer/);assert.equal(await sharedPhoto.getByRole('link',{name:'CC BY-SA 3.0 au'}).getAttribute('href'),photo.licenseUrl);
+  await pb.waitForTimeout(400);assert.equal(notify.filter(id=>id===envelope.id).length,1,'cloud-imported general batch alerts must not echo');
 
   // New assistant events remain local while offline, then reconcile across two
   // phones. A move and its compensating undo must project on the other phone.
@@ -279,5 +282,5 @@ try{
   assert.equal(await pb.getByLabel('Private Sydney Airbnb address').inputValue(),'');
   assert.equal(await pb.getByLabel('Other accommodation addresses',{exact:true}).inputValue(),'');
   assert.deepEqual(errors,[]);
-  console.log('Mocked two-phone cloud test passed: private join, offline batch alert and QR/cloud no-echo, quiet batches, attraction add/removal, atomic photo sync, reviewed undo, push retry and cross-tab deduplication.');
+  console.log('Mocked two-phone cloud test passed: private join, generic and requested batch alerts, offline conflict replay, QR/cloud no-echo, attraction add/removal, atomic photo sync, reviewed undo, push retry and cross-tab deduplication.');
 }finally{await a.close();await b.close();await browser.close();}

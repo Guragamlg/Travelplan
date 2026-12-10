@@ -175,7 +175,7 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
     try{
       const event=await commitBatch(pendingBatch.event);if(run!==version.current)return;
       setLastBatchUndo({id:event.id,label});setPendingBatch(null);
-      setNotice(`${label} saved on this device. ${willNotify?'The requested alert will be attempted after family sync.':roomActive?'Family sync will share it when connected.':'Join the family room or share a QR to sync it.'}`);
+      setNotice(`${label} saved on this device. ${willNotify?'The requested alert will be attempted after family sync.':roomActive?'Family sync will share it and attempt a general family alert.':'Join the family room or share a QR to sync it.'}`);
       say('assistant',`${label} saved as one trip update. Other devices need the latest app version to see it.`,'saved locally');
     }catch(error){if(run===version.current)setNotice(error instanceof Error?error.message:'Could not save those changes.');}
     finally{setApplying(false);}
@@ -212,7 +212,8 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
           {pendingBatch.batch.warnings.map((warning,index)=><p className="form-help" key={`${warning}-${index}`}>{warning}</p>)}
           {pendingBatch.batch.requiresConfirmation&&<label className="aggu-confirm core-confirm"><input type="checkbox" disabled={applying} checked={confirmCore} onChange={event=>setConfirmCore(event.target.checked)}/><span>I reviewed the core, destructive or multiple changes and want to apply them together.</span></label>}
           <p className="form-help">The full change saves together or not at all. Other phones need the latest app version. Newer offline edits can supersede individual fields after sync.</p>
-          {pendingBatch.batch.notify.length>0&&!roomActive&&<p className="form-help" role="alert">Connect to a family room before applying the requested alert, or cancel and ask without an alert.</p>}
+          <p className="form-help">When a family room is joined, applying a change queues one general alert after sync. Message text is included only when explicitly requested. Alerts may be delayed or repeated.</p>
+          {pendingBatch.batch.notify.length>0&&!roomActive&&<p className="form-help" role="alert">Connect to a family room before applying the requested alert, or cancel and ask to post without a message alert.</p>}
           <div className="aggu-diff-actions"><button className="btn btn-primary" disabled={applying||(pendingBatch.batch.requiresConfirmation&&!confirmCore)||(pendingBatch.batch.notify.length>0&&!roomActive)} onClick={()=>void applyBatch()}><Check size={15}/> {applying?'Saving…':pendingBatch.restore||pendingBatch.source?.calls.length===1?'Apply change':'Apply changes'}</button><button className="btn btn-ghost" disabled={applying} onClick={()=>setPendingBatch(null)}>Cancel</button></div></div>}
         {lastConflict&&<div className="aggu-notice" role="alert">This change is waiting for related updates or could not be validated. See change history on the overview.</div>}
         {notice&&!lastConflict&&<div className="aggu-notice" role="status">{notice}{lastBatchUndo&&!pendingBatch&&<button onClick={reviewUndo}><RotateCcw size={13}/> Undo {lastBatchUndo.label.toLowerCase()}</button>}</div>}
