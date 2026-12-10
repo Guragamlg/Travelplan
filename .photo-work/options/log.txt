@@ -1,10 +1,4 @@
-file:///home/runner/work/Travelplan/Travelplan/scripts/prepare-photo-review.mjs:14
-    if(result.status!==0)throw new Error(`${group} ${i}: convert failed`);files.push({path,index:i});
-                               ^
-
-Error: base-3-3 0: convert failed
-    at file:///home/runner/work/Travelplan/Travelplan/scripts/prepare-photo-review.mjs:14:32
-    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
-
-Node.js v22.23.5
-Photo review encountered an error
+.photo-work/options/base-3-3.jpg: 10 candidates
+.photo-work/options/plan2-14-pass.jpg: 10 candidates
+.photo-work/options/plan2-16-zoo.jpg: 10 candidates
+.photo-work/options/plan2-06-coffs.jpg: 10 candidates
