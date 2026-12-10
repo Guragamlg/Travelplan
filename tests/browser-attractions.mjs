@@ -64,7 +64,7 @@ try{
   const d=await open(desktop),m=await open(phone);
   // Verify the new worker really saved both collections, not just a version label.
   await connection(m);await m.getByText('Guide saved offline',{exact:true}).waitFor({timeout:90000});
-  const cached=await m.evaluate(async()=>{const cache=await caches.open('long-way-shell-v14');const keys=await cache.keys();return {
+  const cached=await m.evaluate(async()=>{const cache=await caches.open('long-way-shell-v15');const keys=await cache.keys();return {
     baseline:keys.filter(req=>new URL(req.url).pathname.startsWith('/places/')&&req.url.endsWith('.jpg')).length,
     guide:keys.filter(req=>new URL(req.url).pathname.startsWith('/attractions/')&&req.url.endsWith('.jpg')).length,
     manifest:!!await cache.match('/attractions/manifest.js'),action:!!await cache.match('/attractions/sydney-action-park.jpg')};});

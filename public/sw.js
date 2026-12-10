@@ -1,6 +1,6 @@
 /* Save the application shell and licensed photographs before leaving Wi-Fi. */
 importScripts('/places/manifest.js', '/attractions/manifest.js');
-const CACHE = 'long-way-shell-v14';
+const CACHE = 'long-way-shell-v15';
 const WIKI_CACHE = 'long-way-wiki-v1';
 const CORE = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
   '/photos/coast.webp','/photos/sydney.webp','/photos/brisbane.webp','/photos/mountains.webp','/photos/byron.webp','/photos/fireworks.webp','/photos/koala.webp','/photos/kangaroo.webp','/photos/dunes.webp',

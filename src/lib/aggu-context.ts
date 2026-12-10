@@ -1,16 +1,21 @@
 import { days } from './trip';
-import { stopsForDay, visibleDayNotes, visibleExpenses, type TripStop } from './trip-events';
+import { stopsForDay, visibleDayNotes, visibleExpenses, visiblePings, type TripStop } from './trip-events';
+import { projectedDays, projectedLogistics, type TripLogistics } from './trip-dynamic';
+import { checklistItems } from './checklists';
 import type { TripEvent } from './storage';
+import { omitPrivateLogistics, publicReferenceId } from './logistics-privacy';
 
 // These are shareable itinerary fields, not device-only profile notes or a room key.
 export type AgguContextStop={
   id:string; day:number; name:string; note?:string; kind?:string; time?:string;
   address?:string; estimatedCostAud?:number; free?:boolean;
 };
-export type AgguContextExpense={description:string;amount:number;category:string;day?:number};
+export type AgguContextExpense={id?:string;description:string;amount:number;category:string;day?:number;paidBy?:string;cardUsed?:string;notes?:string;planned?:boolean};
 export type AgguContextNote={day:number;text:string};
 export type AgguContext={
   stops:AgguContextStop[]; expenses:AgguContextExpense[]; notes:AgguContextNote[];
+  daySummaries:{number:number;title:string;location:string;subtitle?:string;notes?:string;weatherTip?:string;driveWarning?:string}[];
+  logistics:TripLogistics; checklists:{id:string;list:string;item:string;done:boolean}[]; familyNotes:{message:string;pinned:boolean}[];
   omitted:{stops:number;expenses:number;notes:number};
 };
 
@@ -40,7 +45,16 @@ export function resolveTripDay(message:string):DayReference|null{
   const day=tripDate(year,month!,date!);return day?{day}:{outside:true};
 }
 
-const clean=(value:string,max:number)=>value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').slice(0,max);
+// Scrub in the browser, before this context crosses the app-server boundary.
+// This heuristic supplements, but cannot replace, the dedicated local fields.
+const boundedText=(value:string,max:number)=>value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').slice(0,max);
+const clean=(value:string,max:number)=>omitPrivateLogistics(boundedText(value,max));
+const cleanId=(value:string)=>publicReferenceId(boundedText(value,100));
+function publicLogistics(events:TripEvent[]):TripLogistics {
+  const logistics=projectedLogistics(events);
+  const scrub=<T extends object>(section:T):T=>Object.fromEntries(Object.entries(section).map(([key,value])=>[key,typeof value==='string'?omitPrivateLogistics(value):value])) as T;
+  return {homeBase:scrub(logistics.homeBase),sydneyAirbnb:scrub(logistics.sydneyAirbnb),hotel:scrub(logistics.hotel),rentalCar:scrub(logistics.rentalCar),flights:scrub(logistics.flights),familyHeadcount:logistics.familyHeadcount};
+}
 function bounded<T>(values:T[],count:number,byteLimit:number){
   const result:T[]=[];let bytes=2;
   for(const value of values){const size=new TextEncoder().encode(JSON.stringify(value)).byteLength+1;if(result.length>=count||bytes+size>byteLimit)continue;result.push(value);bytes+=size;}
@@ -52,12 +66,18 @@ export function agguContext(stops:TripStop[],events:TripEvent[],selectedDay:numb
   const reference=resolveTripDay(message),asked=reference&&'day' in reference?reference.day:selectedDay;
   const ordered=days.flatMap(day=>stopsForDay(stops,day.number));
   const prioritised=[...ordered.filter(stop=>stop.day===asked),...ordered.filter(stop=>stop.day===selectedDay&&stop.day!==asked),...ordered.filter(stop=>stop.day!==asked&&stop.day!==selectedDay)];
-  const stopValues:AgguContextStop[]=prioritised.map(stop=>({id:clean(stop.id,100),day:stop.day,name:clean(`${stop.legacy?'[Previous plan: review] ':''}${stop.name}`,100),note:clean(stop.note,500),kind:stop.kind,
-    ...(stop.time?{time:clean(stop.time,20)}:{}),...(stop.address?{address:clean(stop.address,150)}:{}),
+  const stopValues:AgguContextStop[]=prioritised.map(stop=>({id:cleanId(stop.id),day:stop.day,name:clean(`${stop.legacy?'[Previous plan: review] ':''}${stop.name}`,100),note:clean(stop.note,500),kind:stop.kind,
+    ...(stop.time?{time:clean(stop.time,20)}:{}),
     ...(stop.estimatedCostAud!==undefined?{estimatedCostAud:stop.estimatedCostAud}:{}),...(stop.free!==undefined?{free:stop.free}:{})}));
-  const expenses:AgguContextExpense[]=visibleExpenses(events).map(event=>({description:clean(String(event.data.description),100),amount:Number(event.data.amount),category:clean(String(event.data.category),100),
-    ...(typeof event.data.day==='number'&&event.data.day>=1&&event.data.day<=23?{day:event.data.day}:{})}));
+  const expenses:AgguContextExpense[]=visibleExpenses(events).map(event=>({id:cleanId(event.id),description:clean(String(event.data.description),100),amount:Number(event.data.amount),category:clean(String(event.data.category),100),
+    ...(typeof event.data.day==='number'&&event.data.day>=1&&event.data.day<=23?{day:event.data.day}:{}),
+    ...(typeof event.data.paidBy==='string'?{paidBy:clean(event.data.paidBy,60)}:{}),...(typeof event.data.cardUsed==='string'?{cardUsed:clean(event.data.cardUsed,100)}:{}),...(typeof event.data.notes==='string'?{notes:clean(event.data.notes,250)}:{}),
+    ...(event.data.planned===true?{planned:true}:{})}));
   const notes:AgguContextNote[]=days.flatMap(day=>visibleDayNotes(events,day.number).map(event=>({day:day.number,text:clean(String(event.data.note),500)})));
-  const s=bounded(stopValues,250,48_000),e=bounded(expenses.slice().reverse(),100,10_000),n=bounded(notes.slice().reverse(),100,10_000);
-  return {stops:s.result,expenses:e.result,notes:n.result,omitted:{stops:s.omitted,expenses:e.omitted,notes:n.omitted}};
+  const summaries=projectedDays(events).map(day=>({number:day.number,title:clean(day.title,100),location:clean(day.location,150),
+    ...(day.subtitle?{subtitle:clean(day.subtitle,100)}:{}),...(day.summaryNotes?{notes:clean(day.summaryNotes,100)}:{}),
+    ...(day.weatherTip?{weatherTip:clean(day.weatherTip,100)}:{}),...(day.driveWarning?{driveWarning:clean(day.driveWarning,100)}:{})}));
+  const s=bounded(stopValues,250,40_000),e=bounded(expenses.slice().reverse(),100,6_000),n=bounded(notes.slice().reverse(),100,6_000),
+    d=bounded(summaries,23,12_000),checks=bounded(checklistItems(events).slice(-80).map(item=>({...item,id:cleanId(item.id),list:clean(item.list,80),item:clean(item.item,100)})),80,4_000),family=bounded(visiblePings(events).slice(-20).map(item=>({message:clean(String(item.data.message),180),pinned:item.data.pinned===true})),20,4_000);
+  return {stops:s.result,expenses:e.result,notes:n.result,daySummaries:d.result,logistics:publicLogistics(events),checklists:checks.result,familyNotes:family.result,omitted:{stops:s.omitted,expenses:e.omitted,notes:n.omitted}};
 }

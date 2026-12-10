@@ -16,12 +16,15 @@
     "test:browser:legacy-cloud": "node tests/browser-legacy-cloud.mjs",
     "test:browser:wiki-live": "node tests/browser-live-wikimedia.mjs",
     "test:browser:cloud": "node tests/browser-cloud.mjs",
-    "test:browser:upgrade": "node tests/browser-upgrade.mjs"
+    "test:browser:upgrade": "node tests/browser-upgrade.mjs",
+    "test:browser:phase4": "node tests/browser-phase4.mjs",
+    "test:browser:phase4:legacy": "node tests/browser-phase4-legacy.mjs"
   },
   "dependencies": {
     "@fontsource/instrument-serif": "^5.2.8",
     "@fontsource/jetbrains-mono": "^5.2.8",
     "@fontsource/plus-jakarta-sans": "^5.2.8",
+    "@noble/hashes": "^1.8.2",
     "@supabase/supabase-js": "^2.78.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

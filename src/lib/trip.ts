@@ -5,6 +5,9 @@ export type Place = {
   /** Explicit, durable identity. Old index-based IDs are reused only for the same stop. */
   id?: string; name: string; note: string; kind: PlaceKind; free?: boolean;
   coordinates?: [number, number]; time?: string; address?: string; estimatedCostAud?: number;
+  coordinatesApproximate?: boolean; completed?: boolean; scheduled?: boolean;
+  /** Location edits invalidate bundled and suggested images until re-reviewed. */
+  photoInvalidated?: boolean;
   photoUrl?: string; photoSource?: string; photoCredit?: string; photoLicense?: string;
   photoAlt?: string; photoCaption?: string; photoHash?: string; photoLicenseUrl?: string;
   /** Stable catalogue identity for an optional family-added attraction. */
@@ -16,6 +19,9 @@ export type Day = {
   number: number; date: string; weekday: string; title: string; location: string;
   chapter: number; state: 'QLD' | 'NSW' | 'QLD → NSW' | 'NSW → QLD'; image: string; intro: string;
   pace: string; coordinates: [number, number]; places: Place[]; alert?: string;
+  subtitle?: string; summaryNotes?: string; weatherTip?: string; driveWarning?: string;
+  /** A changed day label has no newly verified area pin or time zone. */
+  locationUnverified?: boolean;
 };
 
 type PlaceOptions = { time?: string; routeOption?: boolean };

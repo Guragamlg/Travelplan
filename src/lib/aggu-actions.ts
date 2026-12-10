@@ -3,6 +3,7 @@ import type { TripEvent } from './storage';
 import { allTripStops, type TripStop } from './trip-events';
 import { DAY_NOTE_TARGET, encodeStopChange, type StopChange, type StopPatch } from './trip-mutations';
 import { attractionsByName, linkedAttractionStops, optionalAttractionNote } from './attraction-guide';
+import { mayContainPrivateLogistics, privateAccommodationName } from './logistics-privacy';
 
 type Row={label:string;before?:string;after:string};
 export type ActionPlan={
@@ -11,8 +12,8 @@ export type ActionPlan={
   targetId?:string; expectedRevision?:string; core:boolean;
 };
 const display=(value:unknown)=>value===undefined||value===null||value===''?'Not set':String(value);
-const labels:Record<keyof StopPatch,string>={day:'Day',name:'Name',note:'Note',kind:'Category',time:'Time',address:'Address',lat:'Latitude',lon:'Longitude',estimatedCostAud:'Estimated cost (AUD)'};
-function currentValue(stop:TripStop,key:keyof StopPatch):string|number|null {
+const labels:Record<keyof StopPatch,string>={day:'Day',name:'Name',note:'Note',kind:'Category',time:'Time',address:'Address',lat:'Latitude',lon:'Longitude',estimatedCostAud:'Estimated cost (AUD)',order:'Sequence',completed:'Completed',coordinatesApproximate:'Approximate pin'};
+function currentValue(stop:TripStop,key:keyof StopPatch):string|number|boolean|null|undefined {
   if(key==='lat')return stop.coordinates?.[0]??null;
   if(key==='lon')return stop.coordinates?.[1]??null;
   if(key==='estimatedCostAud')return stop.estimatedCostAud??null;
@@ -26,13 +27,14 @@ function stopPlan(stop:TripStop,change:StopChange):ActionPlan {
     rows=[{label:'Stop',before:stop.name,after:'Removed from the plan'},{label:'Day',before:`Day ${stop.day}`,after:'—'}];
   }else if(change.op==='update'){
     rows=[];
-    for(const [field,value] of Object.entries(change.patch) as [keyof StopPatch,string|number|null][]) {
+    for(const [field,value] of Object.entries(change.patch) as [keyof StopPatch,string|number|boolean|null][]) {
       const before=currentValue(stop,field);
       rows.push({label:labels[field],before:display(before),after:display(value)});
     }
   }else throw new Error('Unexpected action.');
   return {kind:'stop-change',day:stop.day,title:change.op==='delete'?'Remove stop':change.patch.day!==undefined?'Move or update stop':'Update stop',rows,
-    data:encodeStopChange(stop.day,change),targetId:stop.id,expectedRevision:stop.revision,core:change.op==='delete'&&stop.core};
+    data:encodeStopChange(stop.day,change),targetId:stop.id,expectedRevision:stop.revision,
+    core:stop.core&&(change.op==='delete'||(change.op==='update'&&(change.patch.day!==undefined||change.patch.order!==undefined)))};
 }
 /** Construct a reviewable plan from a schema-checked call and the current projection.
  * No side effect is performed here. */
@@ -42,6 +44,7 @@ export function prepareAgguAction(call:AgguToolCall,events:TripEvent[]):ActionPl
     // An omitted `free` is already interpreted as false. Leaving it out keeps a
     // fully detailed stop plus its reviewed photo and licence within the 15-field sync cap.
     const a=call.args,candidates=attractionsByName(a.title),stops=allTripStops(events);
+    if((privateAccommodationName(a.title)&&(a.address||a.coordinates))||(a.notes&&mayContainPrivateLogistics(a.notes))||mayContainPrivateLogistics(a.title))throw new Error('Keep exact accommodation locations, host notes and booking references on this device in Family.');
     for(const candidate of candidates){
       const linked=linkedAttractionStops(candidate,stops);
       if(linked.length)throw new Error(`A related ${candidate.name} stop is already on day ${linked[0].day}. Open it or ask to move it instead of adding a duplicate.`);
@@ -70,14 +73,16 @@ export function prepareAgguAction(call:AgguToolCall,events:TripEvent[]):ActionPl
     }
     return {kind:'day-note',day:a.dayNumber,title:'Add a shared day note',rows:[{label:'Day',after:`Day ${a.dayNumber}`},{label:'Note',after:a.title}],data:{day:a.dayNumber,target:DAY_NOTE_TARGET,note:a.title},core:false};
   }
+  if(call.name!=='remove_itinerary_stop'&&call.name!=='move_stop_to_day'&&call.name!=='move_or_reorder_stop'&&call.name!=='update_itinerary_stop')throw new Error('Use the batch planner for that change.');
   const stop=allTripStops(events).find(item=>item.id===call.args.stopId);
   if(!stop||stop.deleted)throw new Error('That stop is no longer on the plan. Ask again with its current name and day.');
   if(call.name==='remove_itinerary_stop')return stopPlan(stop,{op:'delete',id:stop.id});
-  if(call.name==='move_stop_to_day'){
-    if(stop.day===call.args.targetDayNumber)throw new Error('That stop is already on this day.');
-    return stopPlan(stop,{op:'update',id:stop.id,patch:{day:call.args.targetDayNumber}});
+  if(call.name==='move_stop_to_day'||call.name==='move_or_reorder_stop'){
+    if(stop.day===call.args.targetDayNumber&&!(call.name==='move_or_reorder_stop'&&call.args.targetIndex!==undefined))throw new Error('That stop is already on this day.');
+    return stopPlan(stop,{op:'update',id:stop.id,patch:{day:call.args.targetDayNumber,...(call.name==='move_or_reorder_stop'&&call.args.targetIndex!==undefined?{order:call.args.targetIndex}:{})}});
   }
-  const patch={...call.args.updates};
+  const patch:StopPatch={...call.args.updates,...(call.args.title!==undefined?{name:call.args.title}:{}),...(call.args.category!==undefined?{kind:call.args.category}:{}),...(call.args.timeSlot!==undefined?{time:call.args.timeSlot}:{}),...(call.args.address!==undefined?{address:call.args.address}:{}),...(call.args.notes!==undefined?{note:call.args.notes}:{}),...(call.args.estimatedCostAud!==undefined?{estimatedCostAud:call.args.estimatedCostAud}:{}),...(call.args.completed!==undefined?{completed:call.args.completed}:{})};
+  if((privateAccommodationName(patch.name||stop.name)&&(patch.address||typeof patch.lat==='number'||typeof patch.lon==='number'))||(patch.note&&mayContainPrivateLogistics(patch.note))||(patch.name&&mayContainPrivateLogistics(patch.name)))throw new Error('Keep exact accommodation locations, host notes and booking references on this device in Family.');
   // An address change must not leave a stale pin representing the previous place.
   if(patch.address!==undefined&&patch.lat===undefined&&stop.coordinates){patch.lat=null;patch.lon=null;}
   return stopPlan(stop,{op:'update',id:stop.id,patch});

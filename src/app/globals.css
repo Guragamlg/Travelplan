@@ -108,3 +108,13 @@
   .hub-table td,.hub-table td:nth-child(1),.hub-table td:nth-child(2){display:block;width:auto;border:0;padding:0;min-width:0}.hub-table td:nth-child(3){grid-column:1/-1;padding-top:10px}
   .hub-table td:nth-child(3):before{content:'Includes & assumptions';display:block;font-size:9px;font-weight:700;color:var(--text);margin-bottom:3px}
 }
+/* Device-only details follow the existing family panel treatment. */
+.private-base textarea{width:100%;padding:10px;font-size:10px;resize:vertical}
+.shared-logistics{margin:16px 0}.shared-logistics strong{color:var(--text)}
+.shared-checklists{margin-top:16px;padding:25px}.shared-list-tabs{display:flex;gap:7px;flex-wrap:wrap;margin:18px 0}.shared-list-tabs button{border:1px solid var(--line);border-radius:30px;padding:9px 13px;background:var(--surface-2);font-size:10px}.shared-list-tabs button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--ink)}.shared-list-items>div{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:11px 0}.shared-list-items label{display:flex;gap:9px;align-items:flex-start;font-size:12px}.shared-list-items input{accent-color:var(--accent)}.shared-list-items>p{font-size:11px;color:var(--muted)}.shared-list-remove,.shared-list-confirm{display:flex;gap:8px;color:var(--muted);font-size:10px}.shared-list-confirm button:first-child{color:#ad5046}@media(max-width:650px){.shared-checklists{padding:19px}.shared-list-tabs{flex-wrap:nowrap;overflow:auto;padding-bottom:5px}.shared-list-tabs button{white-space:nowrap}}
+.change-history{grid-column:1/-1}.history-list>div{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-top:1px solid var(--line);padding:10px 0}.history-list strong,.history-list small{display:block}.history-list strong{font-size:11px;text-transform:capitalize}.history-list small{font-size:9px;color:var(--muted);margin-top:4px}.history-list button{display:flex;gap:5px;align-items:center;font-size:10px;color:var(--accent)}.history-list button:disabled{opacity:.4}.change-history .aggu-diff{margin-top:15px}
+/* Review details and privacy disclosures remain legible on small screens. */
+.aggu-diff dl>div{font-size:11px}.aggu-diff dt{color:var(--muted)}.aggu-confirm{font-size:11px}.aggu-privacy{font-size:10px;color:var(--muted)}.aggu-day-link{font-size:10px}
+.original-route-label{display:block;color:#c1d0c1;font:8px 'JetBrains Mono',monospace;letter-spacing:.05em;margin-top:10px}
+:root[data-theme="light"] .shared-list-tabs button[aria-pressed=true]{color:#fff}
+.expense-row>div:nth-child(2){min-width:0;overflow-wrap:anywhere}.expense-row p{font-size:10px;color:var(--muted);margin-top:3px}

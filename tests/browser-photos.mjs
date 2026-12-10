@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import {readFile,mkdir} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
+import LZString from 'lz-string';
+const children=event=>{if(event?.data?.target!=='__aggu_batch_v1__')return [];const data=event.data,encoded=[data.note,...['part1','part2','part3','part4','part5'].map(key=>data[key]||'')].join('');return JSON.parse(LZString.decompressFromBase64(encoded)).changes;};
 const base=process.env.BASE_URL||'http://127.0.0.1:3000';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
 const errors=[];await mkdir('.arena/screenshots',{recursive:true});await mkdir('.arena/pdf-review',{recursive:true});
@@ -54,14 +56,14 @@ try{
   await p.waitForFunction(async()=>{
     const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('long-way-trip-v1');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
     const result=await new Promise((resolve,reject)=>{const req=db.transaction('events').objectStore('events').getAll();req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});db.close();
-    return result.some(event=>event.data.name==='Coastal Rock Lookout');
+    return result.some(event=>event.data.target==='__aggu_batch_v1__');
   });
   const stored=await p.evaluate(async()=>{
     const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('long-way-trip-v1');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
-    const events=await new Promise((resolve,reject)=>{const req=db.transaction('events').objectStore('events').getAll();req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});db.close();return events.find(event=>event.data.name==='Coastal Rock Lookout');
+    const events=await new Promise((resolve,reject)=>{const req=db.transaction('events').objectStore('events').getAll();req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});db.close();return events.find(event=>event.data.target==='__aggu_batch_v1__');
   });
-  assert.equal(Object.keys(stored.data).length,15);assert.equal(stored.data.photoLicenseUrl,'https://creativecommons.org/licenses/by/4.0/');
-  assert.equal(stored.data.time,'09:45');assert.equal(stored.data.estimatedCostAud,12.5);assert.equal(stored.data.lat,-27.45);assert.equal(stored.data.lon,153.05);
+  const detail=children(stored).find(event=>event.data.name==='Coastal Rock Lookout');assert.ok(detail);assert.ok(Object.keys(stored.data).length<=15);assert.ok(Object.keys(detail.data).length>15);assert.equal(detail.data.photoLicenseUrl,'https://creativecommons.org/licenses/by/4.0/');
+  assert.equal(detail.data.time,'09:45');assert.equal(detail.data.estimatedCostAud,12.5);assert.equal(detail.data.lat,-27.45);assert.equal(detail.data.lon,153.05);
   await p.reload({waitUntil:'load'});await p.getByRole('button',{name:'Day by day'}).click();await p.getByRole('button',{name:/Koalas, lookouts & city lights/}).click();
   const reloaded=p.locator('.stop-item').filter({has:p.getByRole('heading',{name:/Coastal Rock Lookout/})});await reloaded.waitFor();
   assert.equal(await reloaded.getByRole('link',{name:'CC BY 4.0'}).getAttribute('href'),'https://creativecommons.org/licenses/by/4.0/');
@@ -71,7 +73,7 @@ try{
   const phone=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true});await setup(phone);
   const m=await phone.newPage();m.on('pageerror',e=>errors.push(e.message));await m.goto(base,{waitUntil:'load'});await m.locator('#profile-heading').waitFor();
   await m.getByRole('button',{name:/Connection status/}).click();await m.getByText('Guide saved offline',{exact:true}).waitFor({timeout:90000});
-  const count=await m.evaluate(async()=>{const c=await caches.open('long-way-shell-v14');return (await c.keys()).filter(req=>new URL(req.url).pathname.startsWith('/places/')&&req.url.endsWith('.jpg')).length;});assert.equal(count,75);
+  const count=await m.evaluate(async()=>{const c=await caches.open('long-way-shell-v15');return (await c.keys()).filter(req=>new URL(req.url).pathname.startsWith('/places/')&&req.url.endsWith('.jpg')).length;});assert.equal(count,75);
   await m.getByRole('button',{name:'Close',exact:true}).click();
   // Seed a readable Wikimedia response (as a successful CORS image load would)
   // to test the actual worker's offline image-to-PDF path without provider access.

@@ -1,5 +1,6 @@
 import {apiError, ApiInputError, cleanProviderText, enforceRateLimit, readBoundedJson, readLimitedResponseJson} from '@/lib/api-security';
 import {photoIsExcluded, photoIdentityKeys} from '@/lib/photo-identity';
+import {privatePlaceLookup} from '@/lib/logistics-privacy';
 
 export const runtime='nodejs';
 // Cache candidate *lists*, never a selected result: every request applies its own
@@ -62,6 +63,7 @@ export async function POST(request:Request){
     const location=typeof body.location==='string'?body.location.trim():'';
     if(place.length<2||place.length>100||location.length>100||/[\u0000-\u001f\u007f]/.test(place+location)||
       !Array.isArray(body.exclude)||body.exclude.length>400||body.exclude.some(key=>typeof key!=='string'||key.length>1100||!(/^(file:|sha1:)/.test(key))))throw new ApiInputError(400,'Invalid place or exclusion list.');
+    if(privatePlaceLookup(place,location))throw new ApiInputError(400,'Private or accommodation details cannot be sent to photo search.');
     // Reuse the existing distributed lookup quota; no new database object or KAIROS table.
     const limit=await enforceRateLimit(request,'enrich-place');if(limit)return limit;
     const excluded=new Set(body.exclude as string[]),items=await candidates(place,location);

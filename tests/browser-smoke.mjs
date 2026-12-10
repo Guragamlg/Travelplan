@@ -114,8 +114,8 @@ try {
   await sameDeviceTab.getByRole('button',{name:'Family',exact:true}).click();
   assert.deepEqual(await pa.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]),[390,390]);
   await waitSaved(pa);await closeDialog(pa);await waitSaved(pb);await closeDialog(pb);
-  const cache=await pa.evaluate(async()=>{const shell=await caches.open('long-way-shell-v14');return {names:await caches.keys(),icon:!!(await shell.match('/icons/icon.svg')),places:(await shell.keys()).filter(request=>new URL(request.url).pathname.startsWith('/places/')&&request.url.endsWith('.jpg')).length};});
-  assert.ok(cache.names.includes('long-way-shell-v14'));assert.equal(cache.icon,true);assert.equal(cache.places,75);
+  const cache=await pa.evaluate(async()=>{const shell=await caches.open('long-way-shell-v15');return {names:await caches.keys(),icon:!!(await shell.match('/icons/icon.svg')),places:(await shell.keys()).filter(request=>new URL(request.url).pathname.startsWith('/places/')&&request.url.endsWith('.jpg')).length};});
+  assert.ok(cache.names.includes('long-way-shell-v15'));assert.equal(cache.icon,true);assert.equal(cache.places,75);
 
   // Preferences remain reachable on a phone and survive the local reload.
   await pa.getByRole('button',{name:'Settings: switch profile and preferences'}).click();
@@ -131,6 +131,9 @@ try {
   assert.match(await pa.getByLabel('Private Sydney Airbnb address').inputValue(),/PRIVATE SYDNEY/);
   const sydneyMap=await pa.getByRole('link',{name:'Map Sydney only'}).getAttribute('href');
   assert.ok(!decodeURIComponent(sydneyMap).includes('PRIVATE SYDNEY TEST ADDRESS 456'));
+  await pa.getByLabel('Other accommodation addresses',{exact:true}).fill('PRIVATE HOTEL TEST ADDRESS 789');
+  await pa.getByRole('button',{name:'Save Other accommodation addresses privately'}).click();
+  await pa.getByRole('button',{name:'Other accommodation addresses saved on this device'}).waitFor();
   // Enough updates to exercise QR pagination rather than just a single code.
   for(let i=0;i<35;i++)await pa.getByRole('button',{name:/^Hungry/}).first().click();
   await sendPing(pa,'Alpha update');
@@ -156,8 +159,8 @@ try {
 
   await pa.getByRole('button',{name:'Route',exact:true}).click();
   await pa.getByRole('button',{name:'Detailed map'}).click();
-  await pa.getByText(/Some detailed map resources are unavailable/).waitFor({timeout:30000});
-  await pa.getByRole('button',{name:'Show offline overview'}).click();
+  await pa.getByText(/Some map resources are unavailable/).waitFor({timeout:30000});
+  await pa.getByRole('button',{name:'Show original overview'}).click();
   assert.equal(await pa.locator('.schematic-map').count(),1);
 
   // Reopen in airplane-mode conditions, with separate origin storage in each context.
@@ -168,10 +171,10 @@ try {
   const [ics]=await Promise.all([pa.waitForEvent('download'),pa.getByRole('button',{name:'Download calendar reminder'}).click()]);
   const calendar=(await readFile(await ics.path())).toString('utf8');
   assert.match(calendar,/DTSTART;VALUE=DATE:20261214/);assert.match(calendar,/Family detour/);assert.match(calendar,/BEGIN:VALARM/);
-  assert.ok(!calendar.includes('PRIVATE TEST ADDRESS 123')&&!calendar.includes('PRIVATE SYDNEY TEST ADDRESS 456'),'private addresses must not enter calendar exports');
+  assert.ok(!calendar.includes('PRIVATE TEST ADDRESS 123')&&!calendar.includes('PRIVATE SYDNEY TEST ADDRESS 456')&&!calendar.includes('PRIVATE HOTEL TEST ADDRESS 789'),'private addresses must not enter calendar exports');
   const [pdf]=await Promise.all([pa.waitForEvent('download'),pa.getByRole('button',{name:'Master trip PDF'}).click()]);
   const pdfText=(await readFile(await pdf.path())).toString('latin1');assert.match(pdfText,/Family detour/);assert.match(pdfText,/DAY 23 \| 2027-01-05/);
-  assert.ok(!pdfText.includes('PRIVATE TEST ADDRESS 123')&&!pdfText.includes('PRIVATE SYDNEY TEST ADDRESS 456'),'private addresses must not enter PDF exports');
+  assert.ok(!pdfText.includes('PRIVATE TEST ADDRESS 123')&&!pdfText.includes('PRIVATE SYDNEY TEST ADDRESS 456')&&!pdfText.includes('PRIVATE HOTEL TEST ADDRESS 789'),'private addresses must not enter PDF exports');
   await pa.getByRole('button',{name:'Route',exact:true}).click();await pa.locator('.schematic-map').waitFor();assert.equal(await pa.locator('.schematic-map').count(),1);assert.equal(await pa.getByRole('button',{name:'Detailed map'}).isDisabled(),true);
 
   await pa.getByRole('button',{name:/Connection status/}).click();await pb.getByRole('button',{name:/Connection status/}).click();
@@ -186,11 +189,13 @@ try {
   const bcodes=await readQRCodes(pb);await importCodes(pa,bcodes);
   await closeDialog(pa);await closeDialog(pb);
   await pa.getByRole('button',{name:'Family',exact:true}).click();await pa.getByText('Bravo update',{exact:true}).waitFor();
+  assert.equal(await pa.getByLabel('Other accommodation addresses',{exact:true}).inputValue(),'PRIVATE HOTEL TEST ADDRESS 789');
   await pb.getByRole('button',{name:'Family',exact:true}).click();await pb.getByText('Alpha update',{exact:true}).waitFor();
   assert.equal(await pb.getByLabel('Private home base address').inputValue(),'');
   assert.equal(await pb.getByLabel('Private Sydney Airbnb address').inputValue(),'');
+  assert.equal(await pb.getByLabel('Other accommodation addresses',{exact:true}).inputValue(),'');
   const imported=await pb.evaluate(()=>new Promise((resolve,reject)=>{const q=indexedDB.open('long-way-trip-v1');q.onsuccess=()=>{const db=q.result;const r=db.transaction('events').objectStore('events').getAll();r.onsuccess=()=>{resolve(JSON.stringify(r.result));db.close();};r.onerror=()=>reject(r.error);};q.onerror=()=>reject(q.error);}));
-  assert.ok(!imported.includes('PRIVATE TEST ADDRESS 123')&&!imported.includes('PRIVATE SYDNEY TEST ADDRESS 456'));
+  assert.ok(!imported.includes('PRIVATE TEST ADDRESS 123')&&!imported.includes('PRIVATE SYDNEY TEST ADDRESS 456')&&!imported.includes('PRIVATE HOTEL TEST ADDRESS 789'));
 
   // Restore browser networking: Chromium's offline emulation also disables local ICE.
   // The app itself uses no ICE servers or signalling service.
@@ -226,13 +231,13 @@ try {
   // Simulate a previously installed worker, then update it. Readiness must wait
   // for activation, and fetches must ignore unrelated/older caches.
   const upgrade=await browser.newContext(options);await configure(upgrade);
-  const oldWorker=(await readFile('public/sw.js','utf8')).replaceAll('long-way-shell-v14','long-way-shell-v3');
+  const oldWorker=(await readFile('public/sw.js','utf8')).replaceAll('long-way-shell-v15','long-way-shell-v14');
   await upgrade.route('**/sw.js',route=>route.fulfill({status:200,contentType:'application/javascript',body:oldWorker}));
   const up=await upgrade.newPage();up.on('pageerror',error=>errors.push(error.message));
   await up.goto(`${base}/manifest.webmanifest`);
   await up.evaluate(async()=>{const cache=await caches.open('unrelated-old-cache');await cache.put('/icons/icon.svg',new Response('OUTDATED ICON'));});
   await up.goto(base,{waitUntil:'load'});
-  await up.waitForFunction(async()=>(await caches.keys()).includes('long-way-shell-v3'));
+  await up.waitForFunction(async()=>(await caches.keys()).includes('long-way-shell-v14'));
   await up.locator('.profile-picker').getByRole('button',{name:/Guragam/}).click();
   await up.getByRole('button',{name:/Connection status/}).click();
   await up.getByText('Offline save not confirmed').waitFor();
@@ -241,7 +246,7 @@ try {
   await up.getByRole('button',{name:'Retry'}).click();
   await up.getByText('Guide saved offline').waitFor({timeout:45000});
   const upgraded=await up.evaluate(async()=>({keys:await caches.keys(),state:(await navigator.serviceWorker.getRegistration()).active.state}));
-  assert.equal(upgraded.state,'activated');assert.ok(upgraded.keys.includes('long-way-shell-v14'));assert.ok(!upgraded.keys.includes('long-way-shell-v3'));
+  assert.equal(upgraded.state,'activated');assert.ok(upgraded.keys.includes('long-way-shell-v15'));assert.ok(!upgraded.keys.includes('long-way-shell-v14'));
   await upgrade.setOffline(true);
   assert.match(await up.evaluate(async()=>(await fetch('/icons/icon.svg')).text()),/<svg/);
   await up.reload({waitUntil:'domcontentloaded'});await up.getByRole('heading',{name:/The long way/}).waitFor();

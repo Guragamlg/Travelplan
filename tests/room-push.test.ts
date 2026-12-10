@@ -10,12 +10,15 @@ import {resetDevelopmentLimits} from '../src/lib/api-security';
 import {rentalChecklists} from '../src/lib/checklists';
 import {makeEvent,validEvent} from '../src/lib/storage';
 import {attractionById,attractionEventData} from '../src/lib/attraction-guide';
+import {planAgguBatch} from '../src/lib/aggu-planner';
+import {encodeAgguBatch} from '../src/lib/aggu-batch';
+import {aiBatchHistory} from '../src/lib/trip-events';
 
 const keyA='a'.repeat(64),keyB='b'.repeat(64),serverSecret='c'.repeat(64);
 const vapid=webpush.generateVAPIDKeys();
 const envKeys=['NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_ANON_KEY','NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY','FAMILY_ROOM_KEY','TRIP_SERVER_SECRET','NEXT_PUBLIC_VAPID_PUBLIC_KEY','VAPID_PRIVATE_KEY','VAPID_SUBJECT'] as const;
 function setEnv(){const old=Object.fromEntries(envKeys.map(k=>[k,process.env[k]]));process.env.NEXT_PUBLIC_SUPABASE_URL='https://project.supabase.co';delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY='sb_publishable_test_key';process.env.FAMILY_ROOM_KEY=keyA;process.env.TRIP_SERVER_SECRET=serverSecret;process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY=vapid.publicKey;process.env.VAPID_PRIVATE_KEY=vapid.privateKey;process.env.VAPID_SUBJECT='https://trip.example';resetDevelopmentLimits();return ()=>{for(const k of envKeys){if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k];}};}
-const ping={id:'family-ping-01',kind:'ping',createdAt:'2026-12-01T00:00:00Z',data:{message:'Meet at car',sender:'Dad'}};
+const ping={id:'family-ping-01',kind:'ping' as const,createdAt:'2026-12-01T00:00:00Z',data:{message:'Meet at car',sender:'Dad'}};
 function subscription(suffix='one'){
   const ecdh=createECDH('prime256v1');ecdh.generateKeys();
   return {endpoint:`https://fcm.googleapis.com/fcm/send/${suffix}`,keys:{p256dh:ecdh.getPublicKey().toString('base64url'),auth:randomBytes(16).toString('base64url')}};
@@ -124,5 +127,61 @@ test('push endpoints, configured keys, retries and stale-subscription cleanup',a
     status=503;assert.equal((await call({key:keyA,action:'test',subscription:sub})).status,503);
     status=410;assert.equal((await call({key:keyA,action:'test',subscription:sub})).status,503);
     assert.equal((await call({key:keyA,action:'test',subscription:sub})).status,400);
+  }finally{globalThis.fetch=oldFetch;webpush.sendNotification=oldSend;restoreEnv();}
+});
+
+test('requested batch alerts require a saved valid room event and survive older offline updates',async()=>{
+  const oldFetch=globalThis.fetch,oldSend=webpush.sendNotification,restoreEnv=setEnv(),mock=mockPostgrest();globalThis.fetch=mock.fetch;
+  const sent:{payload:string;endpoint:string}[]=[];
+  webpush.sendNotification=async(sub,payload)=>{sent.push({endpoint:sub.endpoint,payload:String(payload)});return {statusCode:201,headers:{},body:''};};
+  try{
+    mock.tables.set('aus_trip_itinerary',[
+      {room_id:hashText(keyA),id:ROOM_MARKER_ID,payload:{id:ROOM_MARKER_ID,kind:'note'}},
+      {room_id:hashText(keyB),id:ROOM_MARKER_ID,payload:{id:ROOM_MARKER_ID,kind:'note'}},
+    ]);
+    assert.equal((await pushApi(request({key:keyA,action:'register',subscription:subscription('batch-a')}))).status,200);
+    assert.equal((await pushApi(request({key:keyB,action:'register',subscription:subscription('batch-b')}))).status,200);
+    const planned=planAgguBatch({events:[],calls:[{name:'post_family_note',args:{message:'Meet at car',notifyFamily:true}}],userMessage:'Post a family note and notify the family',author:'Dad'});
+    const event=planned.event,notify=(key=keyA)=>pushApi(request({key,action:'notify',kind:'note',eventId:event.id}));
+    assert.equal(aiBatchHistory([event])[0].accepted,true);
+    assert.equal((await notify()).status,404,'cannot alert before saving');
+    assert.equal((await roomApi(request({key:keyA,action:'write',events:[event]}))).status,200);
+    assert.equal((await notify(keyB)).status,404,'another room cannot alert about this event');
+    let response=await notify();assert.equal(response.status,200);assert.equal((await response.json()).accepted,1);
+    assert.equal(sent.length,1);assert.match(sent[0].endpoint,/batch-a$/);
+    assert.deepEqual(JSON.parse(sent[0].payload),{title:'Dad · The Long Way',body:'Meet at car',path:'/',tag:event.id});
+    const older={...ping,createdAt:new Date(Date.parse(event.createdAt)-1).toISOString()};
+    assert.equal((await roomApi(request({key:keyA,action:'write',events:[older]}))).status,200);
+    assert.equal(aiBatchHistory([event,older])[0].accepted,true);
+    response=await notify();assert.equal(response.status,200);assert.equal(sent.length,2,'retry remains possible with the same tag');
+    const quiet=planAgguBatch({events:[event,older],calls:[{name:'post_family_note',args:{message:'No alert'}}],userMessage:'Post a family note',author:'Dad'});
+    await roomApi(request({key:keyA,action:'write',events:[quiet.event]}));
+    assert.equal((await pushApi(request({key:keyA,action:'notify',kind:'note',eventId:quiet.event.id}))).status,409);
+    const invalid={...planned.batch,notify:['not-a-child']};
+    const malformed={...event,id:'malformed-batch',data:encodeAgguBatch(invalid)};
+    mock.tables.get('aus_trip_itinerary')!.push({room_id:hashText(keyA),id:malformed.id,payload:malformed});
+    assert.equal((await pushApi(request({key:keyA,action:'notify',kind:'note',eventId:malformed.id}))).status,400);
+    assert.equal(sent.length,2,'unrequested or invalid batches never fan out');
+  }finally{globalThis.fetch=oldFetch;webpush.sendNotification=oldSend;restoreEnv();}
+});
+
+test('a requested alert waits for all batch dependencies and multiple messages share one parent tag',async()=>{
+  const oldFetch=globalThis.fetch,oldSend=webpush.sendNotification,restoreEnv=setEnv(),mock=mockPostgrest();globalThis.fetch=mock.fetch;
+  const payloads:string[]=[];webpush.sendNotification=async(_,payload)=>{payloads.push(String(payload));return {statusCode:201,headers:{},body:''};};
+  try{
+    mock.tables.set('aus_trip_itinerary',[{room_id:hashText(keyA),id:ROOM_MARKER_ID,payload:{id:ROOM_MARKER_ID,kind:'note'}}]);
+    assert.equal((await pushApi(request({key:keyA,action:'register',subscription:subscription('batch-dependent')}))).status,200);
+    const first=planAgguBatch({events:[],calls:[{name:'add_itinerary_stop',args:{dayNumber:2,title:'Family picnic'}}],userMessage:'Add a picnic stop',author:'Dad'});
+    const update=planAgguBatch({events:[first.event],calls:[
+      {name:'update_itinerary_stop',args:{stopId:first.batch.changes[0].id,notes:'Updated'}},
+      {name:'post_family_note',args:{message:'Bring water',notifyFamily:true}},
+      {name:'post_family_note',args:{message:'Meet at noon',notifyFamily:true}},
+    ],userMessage:'Update the stop and post messages and notify the family',author:'Dad'});
+    const notify=()=>pushApi(request({key:keyA,action:'notify',kind:'note',eventId:update.event.id}));
+    await roomApi(request({key:keyA,action:'write',events:[update.event]}));
+    assert.equal((await notify()).status,409);assert.equal(payloads.length,0);
+    await roomApi(request({key:keyA,action:'write',events:[first.event]}));
+    const response=await notify();assert.equal(response.status,200);assert.equal(payloads.length,1);
+    const message=JSON.parse(payloads[0]);assert.equal(message.body,'2 family messages. Open the guide for details.');assert.equal(message.tag,update.event.id);
   }finally{globalThis.fetch=oldFetch;webpush.sendNotification=oldSend;restoreEnv();}
 });

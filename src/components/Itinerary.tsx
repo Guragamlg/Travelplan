@@ -1,7 +1,10 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, CalendarPlus, Check, CloudSun, Download, ExternalLink, MapPin, Pencil, Plus, Search, SlidersHorizontal, Ticket, UtensilsCrossed, X } from 'lucide-react';
-import { chapters, COFFS_OVERNIGHT_NOTE, dayByNumber, days, mapsUrl } from '@/lib/trip';
+import { chapters, COFFS_OVERNIGHT_NOTE, mapsUrl } from '@/lib/trip';
+import { projectedDays } from '@/lib/trip-dynamic';
+import { isAustralianPoint } from '@/lib/australian-coordinates';
+import { mayContainPrivateLogistics, privatePlaceLookup, privateStopMap } from '@/lib/logistics-privacy';
 import { downloadCalendar, downloadDayPDF, downloadPlacePDF, downloadTripPDF } from '@/lib/documents';
 import { allTripStops, currentDayAlert, stopsForDay, visibleDayNotes, type TripStop } from '@/lib/trip-events';
 import { DAY_NOTE_TARGET, encodeEntryChange, encodeStopNote } from '@/lib/trip-mutations';
@@ -19,7 +22,8 @@ type Enriched = {latitude:number|null; longitude:number|null};
 
 export function Itinerary({selected, onSelect, initialFree = false, onAttraction}:{selected:number; onSelect:(number:number)=>void; initialFree?:boolean; onAttraction:(id:string)=>void}) {
   const {events, addEvent, online} = useTrip();
-  const day = dayByNumber(selected);
+  const days=useMemo(()=>projectedDays(events),[events]);
+  const day=days[selected-1]||days[0];
   const [chapter, setChapter] = useState(0);
   const [freeOnly, setFreeOnly] = useState(initialFree);
   const [query, setQuery] = useState('');
@@ -39,7 +43,7 @@ export function Itinerary({selected, onSelect, initialFree = false, onAttraction
   const sharedNotes=useMemo(()=>visibleDayNotes(events,day.number),[events,day.number]);
   const overnightNote=sharedNotes.find(item=>item.data.note===COFFS_OVERNIGHT_NOTE);
   const dayAlert=currentDayAlert(day,allPlaces);
-  const timeZone=day.state==='QLD'?'AEST':day.state==='NSW'?'AEDT':day.state==='QLD → NSW'?'AEST → AEDT':'AEDT → AEST';
+  const timeZone=day.locationUnverified?'Location and time zone unverified':day.state==='QLD'?'AEST':day.state==='NSW'?'AEDT':day.state==='QLD → NSW'?'AEST → AEDT':'AEDT → AEST';
   const visiblePlaces = allPlaces.filter(place => !freeOnly || place.free);
   const visibleDays = days.filter(item => {
     const places=stopsForDay(projectedStops,item.number);
@@ -48,7 +52,7 @@ export function Itinerary({selected, onSelect, initialFree = false, onAttraction
   useEffect(() => {
     let active = true;
     setWeather(null); setWeatherError(false);
-    if (!online) { setWeatherError(true); return; }
+    if (!online || day.locationUnverified) { setWeatherError(true); return; }
     fetch(`/api/weather?lat=${day.coordinates[0]}&lon=${day.coordinates[1]}`).then(response => {if (!response.ok) throw new Error(); return response.json();}).then(data => {if(active) setWeather(data);}).catch(()=>{if(active)setWeatherError(true);});
     return () => {active=false;};
   }, [day, online]);
@@ -56,9 +60,10 @@ export function Itinerary({selected, onSelect, initialFree = false, onAttraction
   const runExport=async(action:()=>Promise<void>)=>{setExporting(true);setExportStatus('Preparing the PDF and its available photos…');try{await action();setExportStatus('PDF downloaded. Any unavailable photos are labelled in the document.');}catch{setExportStatus('Could not create the PDF. Please try again.');}finally{setExporting(false);}};
   const saveEdit = () => {
     if (!name.trim()) return;
+    if(mayContainPrivateLogistics(name)||mayContainPrivateLogistics(note)){setLookup('Keep exact addresses, host notes and booking references in Family’s private fields, not shared stops.');return;}
     if (editing === 'new') {
       const data:Record<string,string|number|boolean>={day:day.number,name:name.trim().slice(0,100),note:note.trim().slice(0,500) || 'Family-added stop.',free:freeNew};
-      if (enriched && typeof enriched.latitude==='number' && typeof enriched.longitude==='number' && Number.isFinite(enriched.latitude) && Number.isFinite(enriched.longitude) && Math.abs(enriched.latitude)<=90 && Math.abs(enriched.longitude)<=180) { data.lat=enriched.latitude; data.lon=enriched.longitude; }
+      if (enriched && isAustralianPoint(enriched.latitude,enriched.longitude) && typeof enriched.longitude==='number') { data.lat=enriched.latitude; data.lon=enriched.longitude; }
       if(useSuggestion&&suggestion){
         if(photoAlreadyUsed(suggestion,projectedStops)){setLookup('That photo is already used by another stop. Look up a different photo or save without one.');return;}
         Object.assign(data,photoEventFields(suggestion));
@@ -70,6 +75,7 @@ export function Itinerary({selected, onSelect, initialFree = false, onAttraction
   };
   const enrich = async () => {
     if (name.trim().length < 2) {setLookup('Enter a place name first.'); return;}
+    if(privatePlaceLookup(name,day.location)){setLookup('Private or accommodation details are not sent to online search. Save exact details in Family instead.');return;}
     const requested=name.trim(), version=++lookupVersion.current;
     setLooking(true);setLookup('');setSuggestion(null);setUseSuggestion(false);
     const geo=fetch(`/api/enrich-place?q=${encodeURIComponent(requested)}`).then(async response=>{
@@ -89,7 +95,9 @@ export function Itinerary({selected, onSelect, initialFree = false, onAttraction
     setLooking(false);
   };
   const findNearby = async () => {
-    setNearbyOpen(true); setNearby([]); setNearbyStatus('Looking for nearby places…');
+    setNearbyOpen(true); setNearby([]);
+    if(day.locationUnverified){setNearbyStatus('The day’s area was changed without a verified location. Use a specific stop or your current location for nearby search.');return;}
+    setNearbyStatus('Looking for nearby places…');
     try {
       const response = await fetch(`/api/nearby?lat=${day.coordinates[0]}&lon=${day.coordinates[1]}`); const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not load nearby places.');
@@ -110,13 +118,13 @@ export function Itinerary({selected, onSelect, initialFree = false, onAttraction
         <div className="day-list">{visibleDays.map(item=><button key={item.number} className={`day-index-item ${selected===item.number?'active':''}`} onClick={()=>onSelect(item.number)}><span className="index-number">{String(item.number).padStart(2,'0')}</span><span className="index-copy"><strong>{item.title}</strong><small>{formatShortDate(item.date)} · {item.location.split(' → ')[0]}</small></span><ArrowUpRight size={15}/></button>)}{!visibleDays.length && <p className="empty-state">No days match. Try another search or filter.</p>}</div>
       </aside>
       <div className="day-detail">
-        <div className="day-photo"><Photo name={day.image} alt={dayPhoto(day).alt} loading="eager"/><div className="day-photo-shade"/><div className="day-photo-content"><span>CHAPTER 0{day.chapter} <span className="tiny-separator">/</span> DAY {String(day.number).padStart(2,'0')}</span><h2>{day.title}</h2><p><MapPin size={15}/> {day.location}</p></div><span className="day-photo-date">{formatShortDate(day.date).toUpperCase()}</span><span className="day-photo-credit">{dayPhoto(day).caption}</span></div>
-        <div className="day-meta"><div><CalendarPlus size={15}/><span>{day.weekday}, {formatShortDate(day.date)} {day.date.slice(0,4)}</span></div><div><MapPin size={15}/><span>{day.state} · {timeZone}</span></div><div><CloudSun size={15}/><span>{weather?.temperature !== undefined ? `${Math.round(weather.temperature)}°C now${weather.uv !== undefined ? ` · UV ${Math.round(weather.uv)}` : ''}` : weatherError ? 'Weather unavailable' : 'Checking weather'}</span></div></div>
-        <div className="day-main"><div className="day-intro"><div><Label>THE PLAN <span className="label-dash">—</span> {day.pace.toUpperCase()}</Label><h3>{day.intro}</h3><p>Photos identify the image shown; some stops use a regional or wildlife view. Calendar exports suggest a 12-hour alert; check your calendar settings. Hours and tickets can change.</p></div><button className="round-button" onClick={()=>downloadCalendar({...day,places:allPlaces},sharedNotes.map(item=>String(item.data.note)))} title="Download calendar reminder" aria-label="Download calendar reminder"><CalendarPlus size={19}/></button></div>
-          {dayAlert && <div className="alert-box"><span>!</span><div><strong>GOOD TO KNOW</strong><p>{dayAlert}</p>{day.number===18&&<a className="small-add" href="https://www.brisbane.qld.gov.au/events-arts-and-culture/what-s-on-in-brisbane/new-years-eve-fireworks" target="_blank" rel="noreferrer">Check Brisbane City Council <ArrowUpRight size={12}/></a>}</div></div>}
+        <div className="day-photo"><Photo name={day.image} alt={dayPhoto(day).alt} loading="eager"/><div className="day-photo-shade"/><div className="day-photo-content"><span>CHAPTER 0{day.chapter} <span className="tiny-separator">/</span> DAY {String(day.number).padStart(2,'0')}</span><h2>{day.title}</h2><p><MapPin size={15}/> {day.location}</p></div><span className="day-photo-date">{formatShortDate(day.date).toUpperCase()}</span><span className="day-photo-credit">{day.locationUnverified?'Original plan image · ':''}{dayPhoto(day).caption}</span></div>
+        <div className="day-meta"><div><CalendarPlus size={15}/><span>{day.weekday}, {formatShortDate(day.date)} {day.date.slice(0,4)}</span></div><div><MapPin size={15}/><span>{day.locationUnverified?timeZone:`${day.state} · ${timeZone}`}</span></div><div><CloudSun size={15}/><span>{weather?.temperature !== undefined ? `${Math.round(weather.temperature)}°C now${weather.uv !== undefined ? ` · UV ${Math.round(weather.uv)}` : ''}` : weatherError ? 'Weather unavailable' : 'Checking weather'}</span></div></div>
+        <div className="day-main"><div className="day-intro"><div><Label>THE PLAN <span className="label-dash">—</span> {day.locationUnverified?'REVIEW CHANGED AREA':day.pace.toUpperCase()}</Label><h3>{day.subtitle||(day.locationUnverified?'The original day outline needs review for the changed area.':day.intro)}</h3>{day.summaryNotes&&<p>{day.summaryNotes}</p>}{day.weatherTip&&<p><strong>Weather:</strong> {day.weatherTip}</p>}{day.driveWarning&&<p><strong>Driving:</strong> {day.driveWarning}</p>}<p>Photos identify the image shown; some stops use a regional or wildlife view. Calendar exports suggest a 12-hour alert; check your calendar settings. Hours and tickets can change.</p></div><button className="round-button" onClick={()=>downloadCalendar({...day,places:allPlaces},sharedNotes.map(item=>String(item.data.note)))} title="Download calendar reminder" aria-label="Download calendar reminder"><CalendarPlus size={19}/></button></div>
+          {dayAlert && <div className="alert-box"><span>!</span><div><strong>{day.locationUnverified?'ORIGINAL PLAN · REVIEW':'GOOD TO KNOW'}</strong><p>{dayAlert}</p>{day.number===18&&<a className="small-add" href="https://www.brisbane.qld.gov.au/events-arts-and-culture/what-s-on-in-brisbane/new-years-eve-fireworks" target="_blank" rel="noreferrer">Check Brisbane City Council <ArrowUpRight size={12}/></a>}</div></div>}
           {day.number===9&&<div className="overnight-option"><div><Label>FLEXIBLE BACKUP</Label><strong>Coffs Harbour overnight</strong><p>Add a shared note if you decide to break the drive. This may shift the next day.</p></div>{overnightNote?<button className="small-add" onClick={()=>addEvent('note',encodeEntryChange(9,{op:'delete',id:overnightNote.id}))}><Check size={14}/> Added · remove note</button>:<button className="small-add" onClick={()=>addEvent('note',{day:9,target:DAY_NOTE_TARGET,note:COFFS_OVERNIGHT_NOTE})}><Plus size={14}/> Add Coffs Harbour Overnight</button>}</div>}
           <RentalChecklist day={day.number}/><div className="stops-heading"><div><Label>ON TODAY’S LIST</Label><h4>{visiblePlaces.length} {visiblePlaces.length===1?'stop':'stops'} to explore</h4></div><button className="small-add" onClick={()=>openEditor('new')}><Plus size={15}/> Add a stop</button></div>
-          <div className="stops-list">{visiblePlaces.map((place,index)=>{const photo=placePhoto(day,place),guide=attractionsForStop(place);return <article className="stop-item" key={place.id}><div className="stop-marker"><span>{String(index+1).padStart(2,'0')}</span></div><div className="stop-copy"><div className="stop-title"><h5>{place.time?`${place.time} · `:''}{place.name}</h5>{place.free && <span className="free-badge">FREE</span>}{place.routeOption&&<span className="option-badge">OPTIONAL</span>}</div><p>{place.note}</p>{place.legacy&&<p className="legacy-review">Recovered from the previous itinerary because the family edited it. Review its day and location before travelling.</p>}{(place.address||place.estimatedCostAud!==undefined)&&<p className="stop-extra">{[place.address,place.estimatedCostAud!==undefined?`Est. A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' · ')}</p>}<small className="hours-unverified">Hours &amp; availability not checked · confirm before travel</small><div className="stop-actions"><a href={mapsUrl(place.name,place.coordinates)} target="_blank" rel="noreferrer"><MapPin size={13}/> Maps <ExternalLink size={11}/></a><button disabled={exporting} onClick={()=>void runExport(()=>downloadPlacePDF(day,place))}><Download size={13}/> Place PDF</button><button onClick={()=>openEditor(place)}><Pencil size={12}/> Edit note</button>{guide.map(item=><button key={item.id} onClick={()=>onAttraction(item.id)} aria-label={`View ${item.name} ticket details`}><Ticket size={13}/> {guide.length>1?item.name:'Tickets & tips'}</button>)}</div>{photo&&<p className="attribution-line"><PhotoAttribution photo={photo}/></p>}</div><PlacePhoto day={day} place={place}/></article>;})}{!visiblePlaces.length && <p className="empty-state">{freeOnly?'No free stops are marked for this day. Turn off the filter to see everything.':'No stops are currently planned for this day.'}</p>}</div>
+          <div className="stops-list">{visiblePlaces.map((place,index)=>{const photo=placePhoto(day,place),guide=attractionsForStop(place);return <article className="stop-item" key={place.id}><div className="stop-marker"><span>{String(index+1).padStart(2,'0')}</span></div><div className="stop-copy"><div className="stop-title"><h5>{place.time?`${place.time} · `:''}{place.name}</h5>{place.free && <span className="free-badge">FREE</span>}{place.routeOption&&<span className="option-badge">OPTIONAL</span>}</div><p>{place.note}</p>{place.legacy&&<p className="legacy-review">Recovered from the previous itinerary because the family edited it. Review its day and location before travelling.</p>}{(place.address||place.estimatedCostAud!==undefined)&&<p className="stop-extra">{[place.address,place.estimatedCostAud!==undefined?`Est. A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' · ')}</p>}<small className="hours-unverified">Hours &amp; availability not checked · confirm before travel</small><div className="stop-actions">{privateStopMap(place.name)?<span className="form-help">Private location not sent to Maps</span>:<a href={mapsUrl(place.name,place.coordinates)} target="_blank" rel="noreferrer"><MapPin size={13}/> Maps <ExternalLink size={11}/></a>}<button disabled={exporting} onClick={()=>void runExport(()=>downloadPlacePDF(day,place))}><Download size={13}/> Place PDF</button><button onClick={()=>openEditor(place)}><Pencil size={12}/> Edit note</button>{guide.map(item=><button key={item.id} onClick={()=>onAttraction(item.id)} aria-label={`View ${item.name} ticket details`}><Ticket size={13}/> {guide.length>1?item.name:'Tickets & tips'}</button>)}</div>{photo&&<p className="attribution-line"><PhotoAttribution photo={photo}/></p>}</div><PlacePhoto day={day} place={place}/></article>;})}{!visiblePlaces.length && <p className="empty-state">{freeOnly?'No free stops are marked for this day. Turn off the filter to see everything.':'No stops are currently planned for this day.'}</p>}</div>
           {sharedNotes.length>0&&<section className="shared-day-notes"><Label>NOTES FROM THE FAMILY</Label><h4>Worth remembering.</h4>{sharedNotes.map(item=><p key={item.id}>{String(item.data.note)}</p>)}</section>}
           <div className="day-actions"><button className="btn btn-outline" disabled={exporting} onClick={()=>void runExport(()=>downloadDayPDF(day,events))}><Download size={16}/> Day PDF</button><button className="btn btn-outline" onClick={()=>setCopilot(true)}><MapPin size={16}/> Co-pilot mode</button><button className="btn btn-outline" onClick={findNearby}><UtensilsCrossed size={16}/> Hungry right now?</button><button className="btn btn-ghost" onClick={()=>downloadCalendar({...day,places:allPlaces},sharedNotes.map(item=>String(item.data.note)))}><CalendarPlus size={16}/> Calendar reminder</button></div>
           <div className="day-pager"><button disabled={day.number===1} onClick={()=>onSelect(day.number-1)}><ArrowLeft size={16}/> Previous day</button><span>{String(day.number).padStart(2,'0')} / 23</span><button disabled={day.number===23} onClick={()=>onSelect(day.number+1)}>Next day <ArrowRight size={16}/></button></div>

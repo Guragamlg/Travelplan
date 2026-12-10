@@ -1,10 +1,13 @@
-import { validEvent, type EventKind, type TripEvent } from './storage';
+import { validEvent, validNestedEvent, type EventKind, type TripEvent } from './storage';
 import { categorySchema, ENTRY_CHANGE_TARGET, parseEntryChange, parseStopChange, STOP_CHANGE_TARGET, STOP_NOTE_PREFIX } from './trip-mutations';
+import { AGGU_BATCH_TARGET, batchChildrenMatch, decodeAgguBatch } from './aggu-batch';
+import { isAustralianPoint } from './australian-coordinates';
+import { DAY_SUMMARY_TARGET, LOGISTICS_TARGET, parseDaySummary, parseLogistics } from './trip-dynamic-schema';
 
 const fields:Record<EventKind,string[]>={
-  ping:['message','sender'], place:['day','name','note','free','lat','lon','photo','photoSource','photoCredit','photoLicense','photoAlt','photoCaption','photoHash','photoLicenseUrl','category','time','address','estimatedCostAud','attractionId','optionLat','optionLon'],
-  expense:['description','amount','category','day'], member:['memberId','name','role','status'],
-  note:['day','target','note'], checklist:['list','item','done'],
+  ping:['message','sender','pinned'], place:['day','name','note','free','lat','lon','photo','photoSource','photoCredit','photoLicense','photoAlt','photoCaption','photoHash','photoLicenseUrl','category','time','address','estimatedCostAud','attractionId','optionLat','optionLon','order','coordinatesApproximate','completed','scheduled'],
+  expense:['description','amount','category','day','paidBy','cardUsed','notes','planned'], member:['memberId','name','role','status'],
+  note:['day','target','note'], checklist:['list','item','done','itemId','action'],
 };
 function safeUrl(value:unknown,hosts:string[],filePage=false){
   if(typeof value!=='string'||value.length>1000)return false;
@@ -13,18 +16,44 @@ function safeUrl(value:unknown,hosts:string[],filePage=false){
 /** Treat shared updates as plain text, reject control characters and unknown fields,
  * and restrict links to the image/file hosts actually used by the UI. React and
  * PDF output render values as text, never as raw HTML. */
-export function safeSharedEvent(value:unknown):value is TripEvent{
-  if(!validEvent(value)||!/^[A-Za-z0-9_-]{5,100}$/.test(value.id)||value.id.startsWith('longway-day-'))return false;
+export function safeSharedEvent(value:unknown):value is TripEvent{return safeEvent(value,false);}
+/** Children are only valid inside an independently validated atomic envelope. */
+export function safeNestedSharedEvent(value:unknown):value is TripEvent{return safeEvent(value,true);}
+function safeEvent(value:unknown,nested:boolean):value is TripEvent{
+  if(!validNestedEvent(value))return false;
+  if((!nested&&!validEvent(value))||!/^[A-Za-z0-9_-]{5,100}$/.test(value.id)||value.id.startsWith('longway-day-'))return false;
   const data=value.data;
+  if(value.kind==='note'&&data.target===AGGU_BATCH_TARGET){
+    if(nested)return false;
+    const batch=decodeAgguBatch(value);
+    if(!batch||!batchChildrenMatch(value,batch)||batch.notify.some(id=>!batch.changes.some(child=>child.id===id&&child.kind==='ping')))return false;
+    return batch.changes.every(child=>safeEvent(child,true))&&batch.inverse.every((item,index)=>
+      safeEvent({id:`inverse-${index}`,kind:item.kind,createdAt:value.createdAt,data:item.data},true));
+  }
   if(Object.entries(data).some(([key,val])=>!fields[value.kind].includes(key)||(typeof val==='string'&&/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(val))))return false;
   const optionalText=(key:string,max:number)=>data[key]===undefined||(typeof data[key]==='string'&&data[key].length<=max);
-  if(value.kind==='ping'&&!optionalText('sender',60))return false;
+  if(value.kind==='ping'&&(!optionalText('sender',60)||(data.pinned!==undefined&&typeof data.pinned!=='boolean')))return false;
   if(value.kind==='member'&&!optionalText('status',60))return false;
+  if(value.kind==='checklist'&&(!optionalText('itemId',100)||(data.action!==undefined&&!['add','toggle','remove'].includes(String(data.action)))))return false;
   if(value.kind==='note'&&data.target===STOP_CHANGE_TARGET&&!parseStopChange(value))return false;
+  if(nested&&value.kind==='note'&&data.target===STOP_CHANGE_TARGET){
+    const change=parseStopChange(value);
+    if(change?.op==='update'&&(change.patch.lat!==undefined||change.patch.lon!==undefined)&&
+      !(change.patch.lat===null&&change.patch.lon===null)&&!isAustralianPoint(change.patch.lat,change.patch.lon))return false;
+  }
   if(value.kind==='note'&&data.target===ENTRY_CHANGE_TARGET&&!parseEntryChange(value))return false;
+  if(value.kind==='note'&&data.target===DAY_SUMMARY_TARGET&&!parseDaySummary(value))return false;
+  if(value.kind==='note'&&data.target===LOGISTICS_TARGET&&!parseLogistics(value))return false;
   if(value.kind==='note'&&typeof data.target==='string'&&data.target.startsWith(STOP_NOTE_PREFIX)&&!/^[A-Za-z0-9_-]{5,100}$/.test(data.target.slice(STOP_NOTE_PREFIX.length)))return false;
-  if(value.kind==='expense'&&data.day!==undefined&&(!Number.isInteger(data.day)||Number(data.day)<1||Number(data.day)>23))return false;
+  if(value.kind==='expense'){
+    if(data.day!==undefined&&(!Number.isInteger(data.day)||Number(data.day)<1||Number(data.day)>23))return false;
+    if(!optionalText('paidBy',60)||!optionalText('cardUsed',100)||!optionalText('notes',250)||(data.planned!==undefined&&typeof data.planned!=='boolean'))return false;
+  }
   if(value.kind==='place'){
+    if(data.order!==undefined&&(typeof data.order!=='number'||!Number.isFinite(data.order)||data.order < -100000||data.order>100000))return false;
+    if(['coordinatesApproximate','completed','scheduled'].some(key=>data[key]!==undefined&&typeof data[key]!=='boolean'))return false;
+    if(nested&&(data.lat!==undefined||data.lon!==undefined)&&!isAustralianPoint(data.lat,data.lon))return false;
+    if(nested&&(data.optionLat!==undefined||data.optionLon!==undefined)&&!isAustralianPoint(data.optionLat,data.optionLon))return false;
     if(data.attractionId!==undefined&&(typeof data.attractionId!=='string'||!/^[a-z0-9-]{1,80}$/.test(data.attractionId)))return false;
     if(data.optionLat!==undefined||data.optionLon!==undefined){
       if(typeof data.attractionId!=='string'||typeof data.optionLat!=='number'||data.optionLat < -90||data.optionLat > 90||
