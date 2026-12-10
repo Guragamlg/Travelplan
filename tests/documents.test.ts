@@ -68,6 +68,12 @@ test('place, day and master PDF builders embed the selected photos with source a
   const family:TripEvent={id:'family-photo-extra',kind:'place',createdAt:'2026-12-01T00:00:00Z',data:{day:1,name:'Family photo stop',note:'',photo:remote,photoSource:'https://commons.wikimedia.org/wiki/File:Family_View.jpg',photoCredit:'Creator',photoLicense:'CC BY 4.0',photoHash:'f'.repeat(40)}};
   const populated=createTripPDF([family],photos);
   const masterPages=(populated.internal as unknown as {pages:string[][]}).pages.slice(1).map(page=>page?.join('\n')||'');
-  const dayTwo=masterPages.find(page=>page.includes('DAY 2 | 2026-12-15'));assert.ok(dayTwo);assert.match(dayTwo,/Family home/,'day title and first stop should not be separated');
+  for(const item of days){
+    const page=masterPages.find(stream=>stream.includes(`DAY ${item.number} | ${item.date}`));assert.ok(page,`missing day ${item.number}`);
+    // Prefix avoids PDF escaping of parentheses or typographic characters later in the name.
+    assert.ok(page.includes(item.places[0].name.slice(0,12)),`day ${item.number} title and first stop should not be separated`);
+  }
+  // A trailing chapter rule must not create a page containing only the two footer texts.
+  for(const [index,page] of masterPages.entries())assert.ok((page.match(/\bBT\b/g)||[]).length>2,`page ${index+1} has no content`);
   const missing=createPlacePDF(days[0],days[0].places[0]).output();assert.match(missing,/Photo unavailable in this export/);assert.match(missing,/commons\.wikimedia\.org/);
 });

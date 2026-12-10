@@ -56,7 +56,10 @@ function writer(doc: jsPDF) {
     doc.setFont(options?.font||'helvetica',bold?'bold':'normal');doc.setFontSize(size);
     return doc.splitTextToSize(pdfText(text),width-32-(options?.indent||0)).length*(size*.43+1)+1;
   };
-  const rule=()=>{ensure(7);doc.setDrawColor(217,225,216);doc.line(16,y,width-16,y);y+=6;};
+  const rule=(allowNewPage=true)=>{
+    if(!allowNewPage&&y+7>273)return;
+    ensure(7);doc.setDrawColor(217,225,216);doc.line(16,y,width-16,y);y+=6;
+  };
   const imageHeight=(data:Uint8Array|undefined,maxWidth:number,maxHeight:number)=>{
     if(!data)return 0;try{const props=doc.getImageProperties(data);if(!props.width||!props.height)return 0;return props.height*Math.min(maxWidth/props.width,maxHeight/props.height)+4;}catch{return 0;}
   };
@@ -145,7 +148,8 @@ export function createTripPDF(events:TripEvent[] = [],photos:PdfPhotoData = {}):
     section.line(`CHAPTER ${String(chapter.id).padStart(2,'0')}  /  ${chapter.dates}`,9,true,[153,113,73]);
     section.gap(3);section.line(chapter.title,26,false,[31,68,53],{font:'times'});
     section.line(`${chapter.location}  |  ${chapter.days}`,10,true,[101,116,83]);section.line(chapter.description,10);section.gap(5);section.rule();
-    for(const day of days.filter(item=>item.chapter===chapter.id)){
+    const chapterDays=days.filter(item=>item.chapter===chapter.id);
+    for(const [dayIndex,day] of chapterDays.entries()){
       const projectedPlaces=stopsForDay(projection,day.number),first=projectedPlaces[0];
       const dayTitle=`DAY ${day.number} | ${day.date} | ${day.title}`,dayMeta=`${day.location}  |  ${day.pace}`;
       let firstHeight=0;
@@ -170,7 +174,9 @@ export function createTripPDF(events:TripEvent[] = [],photos:PdfPhotoData = {}):
       }
       for(const note of visibleDayNotes(events,day.number))section.line(`SHARED NOTE: ${String(note.data.note)}`,9,false,[72,85,75],{indent:3});
       const alert=currentDayAlert(day,projectedPlaces);if(alert)section.line(`PLANNING NOTE: ${alert}`,9,true,[150,94,48]);
-      section.gap(3);section.rule();
+      // The next chapter starts on a new page; a trailing separator can otherwise
+      // create an empty page when the last stop ends near the bottom margin.
+      if(dayIndex<chapterDays.length-1){section.gap(3);section.rule(false);}
     }
   }
   addFooters(doc);return doc;

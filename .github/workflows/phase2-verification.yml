@@ -1,4 +1,4 @@
-name: Temporary public verification
+name: Temporary public Wikimedia browser verification
 on:
   push:
     branches: ['arena/8cc50d84-travelplan']
@@ -15,25 +15,22 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - name: Check public Commons metadata and read-only production assistant
+      - run: npm run build
+      - name: Verify a real Wikimedia image through the worker and into an offline PDF
         run: |
           mkdir -p .photo-work/options
-          set +e
-          node scripts/verify-place-photo-metadata.mjs > .photo-work/options/log.txt 2>&1
-          audit_status=$?
-          echo "Audit exit: $audit_status" >> .photo-work/options/log.txt
-          curl --max-time 20 -sSI -H 'Origin: https://the-long-way-family-trip.vercel.app' 'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7f/Departure_hall_of_Brisbane_International_Terminal%2C_Queensland_04.jpg/960px-Departure_hall_of_Brisbane_International_Terminal%2C_Queensland_04.jpg' | grep -iE '^(HTTP/|access-control-allow-origin:|content-type:)' > .photo-work/options/cors-check.txt
           browser="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
           if [ -z "$browser" ]; then npm install --no-save --no-package-lock @sparticuz/chromium@138.0.2 > .photo-work/options/browser-install.txt 2>&1; fi
-          TRIP_VERIFY_LIVE=1 CHROMIUM_PATH="$browser" node tests/production-aggu-browser.mjs > .photo-work/options/production-aggu.txt 2>&1
+          set +e
+          TRIP_VERIFY_WIKI=1 CHROMIUM_PATH="$browser" npx --yes start-server-and-test@2.1.2 'npm run start' http://127.0.0.1:3000 'npm run test:browser:wiki-live' > .photo-work/options/live-wiki.txt 2>&1
           smoke_status=$?
-          echo "Assistant smoke exit: $smoke_status" >> .photo-work/options/production-aggu.txt
+          echo "Live Wikimedia browser exit: $smoke_status" >> .photo-work/options/live-wiki.txt
           set -e
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f .photo-work/options/log.txt .photo-work/options/license-review.json .photo-work/options/cors-check.txt .photo-work/options/production-aggu.txt
+          git add -f .photo-work/options/live-wiki.txt
           if ! git diff --cached --quiet; then
-            git commit -m 'Record public photo and production smoke checks'
+            git commit -m 'Record public Wikimedia browser check'
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
-          test "$audit_status" -eq 0 && test "$smoke_status" -eq 0
+          test "$smoke_status" -eq 0
