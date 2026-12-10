@@ -5,26 +5,28 @@ on:
       - 'arena/8cc50d84-travelplan'
     paths:
       - '.github/workflows/phase2-photo-preparation.yml'
-      - 'scripts/collect-place-photo-candidates.mjs'
-      - 'scripts/place-photo-queries.json'
+      - 'scripts/download-place-photos.mjs'
+      - 'scripts/place-photo-selection.json'
 permissions:
   contents: write
 jobs:
   prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/collect-place-photo-candidates.mjs
-      - name: Save photo research to the current branch
+      - name: Ensure image converter is available
+        run: command -v convert || (sudo apt-get update && sudo apt-get install -y imagemagick)
+      - run: node scripts/download-place-photos.mjs
+      - name: Save verified images to the current branch
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add .photo-work/candidates.json
+          git add public/places src/data/placePhotos.ts
           if ! git diff --cached --quiet; then
-            git commit -m 'Collect Wikimedia photo candidates for review'
+            git commit -m 'Bundle reviewed attributed stop photos'
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
