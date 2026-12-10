@@ -1,0 +1,20 @@
+1: starting server using command "npm run start"
+and when url "[ 'http://127.0.0.1:3000' ]" is responding with HTTP status code 200
+running tests using command "npm run test:browser:wiki-live"
+
+
+> the-long-way-family-trip@1.0.0 start
+> next start --hostname 0.0.0.0
+
+   ▲ Next.js 15.5.29
+   - Local:        http://localhost:3000
+   - Network:      http://0.0.0.0:3000
+
+ ✓ Starting...
+ ✓ Ready in 508ms
+
+> the-long-way-family-trip@1.0.0 test:browser:wiki-live
+> node tests/browser-live-wikimedia.mjs
+
+PASS: real Wikimedia image -> service worker CORS cache (209472 bytes) -> offline photo and attributed place PDF.
+Live Wikimedia browser exit: 0
