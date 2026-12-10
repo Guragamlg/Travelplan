@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { EventKind, TripEvent } from './storage';
 import { days } from './trip';
 import { legacyDays } from './trip-legacy-v1';
+import { legacyDaysV2 } from './trip-legacy-v2';
 import { DAY_NOTE_TARGET, STOP_NOTE_PREFIX, parseEntryChange, parseStopChange } from './trip-mutations';
 
 /** A whole AI change is one ordinary, room-scoped note event. Old clients keep
@@ -83,6 +84,7 @@ export function resolveAgguBatches(events:readonly TripEvent[],isSafe:(event:Tri
   const expanded:TripEvent[]=[],batches:BatchStatus[]=[];
   const stops=new Set(days.flatMap(day=>day.places.map((place,index)=>place.id||`base-${day.number}-${index}`)));
   for(const day of legacyDays)day.places.forEach((_,index)=>stops.add(`base-${day.number}-${index}`));
+  for(const day of legacyDaysV2)day.places.forEach((place,index)=>stops.add(place.id||`base-${day.number}-${index}`));
   const entries=new Set<string>(),items=new Set<string>(),revisions=new Map<string,string>(),accepted=new Map<string,AgguBatch>();
   const record=(item:TripEvent,stopIds:Set<string>,entryIds:Set<string>,itemIds:Set<string>,revisionIds:Map<string,string>)=>{
     if(item.kind==='place')stopIds.add(item.id);

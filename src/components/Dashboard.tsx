@@ -5,6 +5,7 @@ import { chapters } from '@/lib/trip';
 import { projectedDays } from '@/lib/trip-dynamic';
 import { Label, Photo } from './ui';
 import { ProfileDashboard } from './ProfileDashboard';
+import { ConvoyStatus } from './Convoy';
 import { useTrip } from './TripContext';
 
 type Props = { selectedDay:number; onItinerary: (day?:number)=>void; onRoute:()=>void; onGuide:()=>void; onSync:()=>void; onAI:()=>void; onFamily:()=>void; onBudget:()=>void; onAttractions:()=>void };
@@ -46,6 +47,7 @@ export function Dashboard({selectedDay,onItinerary,onRoute,onGuide,onSync,onAI,o
       </aside>
     </div>
 
+    <ConvoyStatus/>
     <ProfileDashboard selectedDay={selectedDay} onDay={onItinerary} onRoute={onRoute} onGuide={onGuide} onSync={onSync} onAI={onAI} onFamily={onFamily} onBudget={onBudget}/>
 
     <button className="hub-dashboard-link" onClick={onAttractions}><div><Label>PLACES, PASSES & THE FINE PRINT</Label><h2>A little more to look forward to.</h2><p>Explore attraction ideas and compare the original family research scenarios.</p></div><span>EXPLORE <ArrowUpRight size={16}/></span></button>

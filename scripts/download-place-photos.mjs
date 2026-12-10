@@ -3,8 +3,9 @@
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {validatePhotoSelection} from './photo-selection-validation.mjs';
 const picks=JSON.parse(await readFile('scripts/place-photo-selection.json','utf8'));
-if(picks.length!==75||new Set(picks.map(p=>p.id)).size!==75||new Set(picks.map(p=>p.sha1)).size!==75)throw new Error('Expected 75 unique stop and original photo IDs.');
+validatePhotoSelection(picks);
 const headers={'User-Agent':'TheLongWayFamilyTrip/2.0 (licensed offline photo verification; https://github.com/Guragamlg/Travelplan)'};
 await mkdir('public/places',{recursive:true});await mkdir('src/data',{recursive:true});
 const records={};let cursor=0;
@@ -51,9 +52,19 @@ async function download(item){
 }
 async function worker(){for(;;){const i=cursor++;if(i>=picks.length)return;await download(picks[i]);await new Promise(resolve=>setTimeout(resolve,100));}}
 await Promise.all(Array.from({length:2},worker));
+// Hash-checked local bytes must also be unique except for documented aliases.
+const localHashes=new Map();
+for(const item of picks.filter(item=>!item.aliasOf)){
+  const hash=records[item.id].localSha256;
+  if(localHashes.has(hash))throw new Error(`Undocumented duplicate local image: ${item.id}`);
+  localHashes.set(hash,item.id);
+}
+for(const item of picks.filter(item=>item.aliasOf)){
+  if(records[item.id].localSha256!==records[item.aliasOf].localSha256)throw new Error(`Alias bytes differ: ${item.id}`);
+}
 const ordered=Object.fromEntries(picks.map(item=>[item.id,records[item.id]]));
 const file=`// Generated from reviewed Wikimedia Commons files by scripts/download-place-photos.mjs.\n// Resized JPEGs are bundled for offline use; see each linked source/licence.\nexport type PlacePhotoInfo = { stopName:string; url:string; localUrl:string; source:string; credit:string; license:string; licenseUrl:string; caption:string; alt:string; illustrative:boolean; focus?:string; sha1:string; localSha256:string };\nexport const placePhotos: Record<string,PlacePhotoInfo> = ${JSON.stringify(ordered,null,2)};\n`;
 await writeFile('src/data/placePhotos.ts',file);
 const urls=picks.map(item=>`/places/${item.id}.jpg`);
 await writeFile('public/places/manifest.js',`// Generated with the stop photo registry.\nconst PLACE_PHOTOS = ${JSON.stringify(urls)};\n`);
-console.log(`Verified and bundled ${picks.length} unique attributed photographs.`);
+console.log(`Verified and bundled ${picks.length} attributed stop assets (including explicit reviewed aliases).`);

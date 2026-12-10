@@ -42,7 +42,7 @@ function stopValue(stop:TripStop,key:keyof StopPatch):unknown {
 function row(label:string,before:unknown,after:unknown):BatchRow{return {label:label.slice(0,120),before:shown(before).slice(0,500),after:shown(after).slice(0,500)};}
 function calendarWarnings(warnings:Set<string>,day:number){
   if(day>=11&&day<=13)warnings.add('Christmas and Boxing Day closures or reduced hours may affect this plan. Confirm with each venue.');
-  if(day===6||day===9)warnings.add('Queensland and NSW are in different time zones during the trip. Check local arrival and departure times.');
+  if(day===6||day===11)warnings.add('Queensland and NSW are in different time zones during the trip. Check local arrival and departure times.');
   if(day>=11&&day<=21)warnings.add('NSW holiday double-demerit periods may apply; check official dates and drive safely.');
 }
 export type PlanOptions={events:TripEvent[];calls:AgguToolCall[];userMessage:string;author:string;parentId?:string;now?:Date;

@@ -39,13 +39,13 @@ try{
     await page.waitForFunction(count=>document.querySelectorAll('.aggu-message.assistant').length>count,before,{timeout:15000});
     return {data,sent:response.request().postDataJSON(),text:await page.locator('.aggu-message.assistant').last().innerText()};
   }
-  const day=await ask('What are we doing on 21st december');
+  const day=await ask('What are we doing on 21st december, and which harbour area is the plan in?');
   assert.equal(day.data.provider,'Gemini','Date answer did not come from Gemini');
-  assert.equal(day.sent.stops.length,75,'Fresh production browser did not send all 75 baseline stops');
+  assert.equal(day.sent.stops.length,53,'Fresh production browser did not send all 53 baseline stops');
   assert.equal(day.sent.omitted.stops,0,'Fresh production browser truncated baseline stops');
   assert.match(day.text,/day\s*(?:0?8|eight)\b/i,'Date answer did not identify day 8');
-  assert.match(day.text,/sydney|blue mountains|bondi/i,'Date answer did not identify the Sydney / Blue Mountains day');
-  console.log('PASS: real Gemini answered 21 December as Day 8 in Sydney / Blue Mountains without a room key.');
+  assert.match(day.text,/darling|tumbalong|sea life|wild life sydney|madame tussauds/i,'Date answer did not identify the Darling Harbour plan');
+  console.log('PASS: real Gemini answered 21 December as Day 8 around Darling Harbour without a room key.');
 
   const guard=await ask('Solve this algebra homework: 2x + 3 = 11');
   assert.equal(guard.data.provider,'Gemini','Guardrail answer did not come from Gemini');

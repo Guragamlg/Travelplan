@@ -56,7 +56,7 @@ try{
   await oldStop.getByRole('button',{name:'Edit note'}).click();await b.getByLabel('Notes').fill('Optional idea: Updated from previous app.');
   await b.getByRole('button',{name:'Save note'}).click();await b.getByText('Optional idea: Updated from previous app.',{exact:true}).waitFor();
   assert.equal(await importCodes(a,await codes(b)),1,'new client must accept the prior client’s separate note event');
-  await a.getByRole('button',{name:'Day by day',exact:true}).click();await a.getByRole('button',{name:/Mountains or beach/}).click();
+  await a.getByRole('button',{name:'Day by day',exact:true}).click();await a.getByRole('button',{name:/Darling Harbour, together/}).click();
   const newStop=a.locator('.stop-item').filter({has:a.getByRole('heading',{name:'Sydney Action Park',exact:true})});await newStop.waitFor();
   assert.match(await newStop.textContent(),/OPTIONAL/);assert.match(await newStop.textContent(),/Updated from previous app/);
   assert.match(await newStop.textContent(),/Mary and Andrew/,'current app must retain its attributed guide photo');

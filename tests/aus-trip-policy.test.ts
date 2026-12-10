@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {days} from '../src/lib/trip';
+import {legacyDaysV2} from '../src/lib/trip-legacy-v2';
 import {encodeStopChange} from '../src/lib/trip-mutations';
 import {safeSharedEvent} from '../src/lib/validate-shared-event';
 
@@ -100,8 +101,15 @@ test('administrator-provisioned rooms remain isolated and cannot be claimed by p
     assert.deepEqual((await db.query('select * from public.kairos_untouched')).rows,[{id:7,value:'sentinel'}]);
     for(const key of [keyA,keyB]){
       const current=(await db.query<{day:unknown}>("select payload->'day' as day from public.aus_trip_itinerary where room_id=$1 and payload->>'kind'='base_day' order by id",[hash(key)])).rows.map(row=>row.day);
-      assert.deepEqual(current,days);
+      assert.deepEqual(current,legacyDaysV2);
     }
+    const v4=await readFile('supabase/aus_trip_itinerary_refresh_v4.sql','utf8');
+    await db.exec(v4.replace('REPLACE_WITH_FAMILY_KEY_SHA256',hash(keyA)));
+    const unmodifiedB=(await db.query<{day:unknown}>("select payload->'day' as day from public.aus_trip_itinerary where room_id=$1 and payload->>'kind'='base_day' order by id",[hash(keyB)])).rows.map(row=>row.day);
+    assert.deepEqual(unmodifiedB,legacyDaysV2);
+    await db.exec(v4.replace('REPLACE_WITH_FAMILY_KEY_SHA256',hash(keyB)));
+    assert.deepEqual((await protectedRows()).rows,before);
+    for(const key of [keyA,keyB]){const current=(await db.query<{day:unknown}>("select payload->'day' as day from public.aus_trip_itinerary where room_id=$1 and payload->>'kind'='base_day' order by id",[hash(key)])).rows.map(row=>row.day);assert.deepEqual(current,days);}
     await db.exec('set role anon');await header(keyB);
     assert.equal((await db.query("select id from public.aus_trip_itinerary where payload->>'kind'='base_day'")).rows.length,23);
     assert.equal((await db.query('select * from public.aus_trip_messages')).rows.length,0);

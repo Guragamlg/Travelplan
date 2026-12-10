@@ -46,7 +46,7 @@ test('semantic relevance and off-topic questions both reach Gemini with all 23 l
     assert.match(system,/Judge relevance semantically/);assert.match(system,/indirectly useful/);assert.match(system,/isolated algebra homework/);
     assert.equal(context.profile,'Dad');assert.equal(context.calendar.length,23);
     assert.equal(context.calendar[0].date,'2026-12-14');assert.equal(context.calendar[22].date,'2027-01-05');
-    assert.equal(context.calendar[7].location,'Sydney / Blue Mountains');assert.ok(context.calendar[7].stops.some((s:any)=>s.name==='Family picnic'&&s.note==='Bring water'));
+    assert.equal(context.calendar[7].location,'Darling Harbour, Sydney');assert.ok(context.calendar[7].stops.some((s:any)=>s.name==='Family picnic'&&s.note==='Bring water'));
     assert.ok(!context.calendar[7].stops.some((s:any)=>s.id==='plan2-08-bondi'));assert.equal(context.sharedDayNotes[0].text,'Meet at noon');assert.equal(context.expenses[0].amount,10);
     assert.equal(context.expenses[0].paidBy,'Dad');assert.equal(context.expenses[0].cardUsed,'Travel card');assert.equal(context.expenses[0].notes,'Paid at exit');
     assert.ok(sent.contents.some((turn:any)=>turn.parts.some((part:any)=>part.text==='We are discussing the trip.')));

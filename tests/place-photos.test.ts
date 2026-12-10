@@ -14,6 +14,7 @@ import {POST as lookupPhoto} from '../src/app/api/place-photo/route';
 import {findPlacePhoto,photoAlreadyUsed,photoEventFields} from '../src/lib/place-photo-client';
 import {prepareAgguAction} from '../src/lib/aggu-actions';
 import {parseAgguTool} from '../src/lib/aggu-schema';
+import {validatePhotoSelection} from '../scripts/photo-selection-validation.mjs';
 import {mergeEvents} from '../src/lib/storage';
 import type {TripEvent} from '../src/lib/storage';
 
@@ -26,32 +27,43 @@ function image(name:string,hash:string){return {
   photoSource:`https://commons.wikimedia.org/wiki/File:${name}.jpg`,photoCredit:'A photographer',photoLicense:'CC BY 4.0',photoHash:hash,
 };}
 
-test('all 75 baseline stops have distinct locally bundled, credited and correctly identified photos',async()=>{
+test('current stops and retained legacy photos are attributed, offline and duplicated only by reviewed aliases',async()=>{
+  const picks=JSON.parse(await readFile('scripts/place-photo-selection.json','utf8')) as Array<{id:string;aliasOf?:string;sha1:string;source:string;credit:string;license:string;url:string}>;
+  validatePhotoSelection(picks);
+  assert.equal(picks.length,84);assert.equal(picks.filter(item=>!item.aliasOf).length,75);
+  assert.equal(Object.keys(placePhotos).length,picks.length);
   const stops=days.flatMap(day=>day.places.map(place=>({day,place,photo:placePhoto(day,place)})));
-  assert.equal(stops.length,75);assert.equal(Object.keys(placePhotos).length,75);
-  assert.equal(new Set(stops.map(x=>x.photo?.sha1)).size,75);
-  assert.equal(new Set(stops.map(x=>x.photo?.source)).size,75);
-  assert.equal(new Set(stops.map(x=>x.photo?.localUrl)).size,75);
-  const hashes=new Set<string>();
-  for(const {place,photo} of stops){
-    assert.ok(photo,`missing ${place.id}`);assert.equal(photo.localUrl,`/places/${place.id}.jpg`);
-    assert.ok(photo.caption&&photo.alt&&photo.credit&&photo.license);
+  assert.equal(stops.length,53);assert.equal(new Set(stops.map(x=>x.photo?.localUrl)).size,stops.length);
+  for(const day of days){
+    const seen=new Set<string>();
+    for(const place of day.places){
+      const photo=placePhoto(day,place);assert.ok(photo,`missing ${place.id}`);
+      for(const key of photoIdentityKeys(photo)){assert.ok(!seen.has(key),`duplicate ${key} on day ${day.number}`);seen.add(key);}
+    }
+  }
+  const originalHashes=new Set<string>();
+  for(const item of picks){
+    const photo=placePhotos[item.id];assert.ok(photo,`missing retained photo ${item.id}`);
+    assert.equal(photo.localUrl,`/places/${item.id}.jpg`);assert.ok(photo.caption&&photo.alt&&photo.credit&&photo.license);
     assert.match(photo.source,/^https:\/\/commons\.wikimedia\.org\/wiki\/File:/);
     assert.match(photo.license,/^(CC BY(?:-SA)? [234]\.[05]|CC0|Public domain)$/);
     if(photo.license.startsWith('CC'))assert.match(photo.licenseUrl||'',/^https:\/\/creativecommons\.org\//);
-    const bytes=await readFile(`public${photo.localUrl}`);assert.ok(bytes.length>2000);
-    assert.deepEqual([...bytes.slice(0,2)],[0xff,0xd8]);
-    const digest=createHash('sha256').update(bytes).digest('hex');assert.equal(digest,placePhotos[place.id!].localSha256);
-    assert.ok(!hashes.has(digest),`duplicate bundle bytes: ${place.id}`);hashes.add(digest);
+    const bytes=await readFile(`public${photo.localUrl}`);assert.ok(bytes.length>2000);assert.deepEqual([...bytes.slice(0,2)],[0xff,0xd8]);
+    const digest=createHash('sha256').update(bytes).digest('hex');assert.equal(digest,photo.localSha256);
+    if(item.aliasOf){const original=placePhotos[item.aliasOf];assert.ok(original);assert.equal(photo.sha1,original.sha1);assert.equal(photo.localSha256,original.localSha256);}
+    else{assert.ok(!originalHashes.has(digest),`duplicate original bytes: ${item.id}`);originalHashes.add(digest);}
   }
   const manifest=await readFile('public/places/manifest.js','utf8');
   const urls=JSON.parse(manifest.slice(manifest.indexOf(' = ')+3).trim().replace(/;$/,''));
-  assert.deepEqual(new Set(urls),new Set(stops.map(x=>x.photo!.localUrl)));
-  for(const id of ['base-1-2','base-2-0','base-2-1','plan2-06-sydney','plan2-07-airbnb','plan2-08-airbnb','plan2-09-checkout','plan2-09-koala','plan2-10-rest','plan2-12-feast','plan2-22-dinner']){
+  assert.deepEqual(new Set(urls),new Set(Object.values(placePhotos).map(photo=>photo.localUrl)));
+  for(const id of ['base-1-2','base-2-0','base-2-1','plan2-06-sydney','plan2-07-airbnb','plan2-08-airbnb','plan2-09-checkout','plan2-09-koala','plan2-10-rest','plan2-12-feast','plan2-22-dinner','plan2-06-coffs']){
     assert.equal(placePhotos[id].illustrative,true,id);assert.match(placePhotos[id].caption,/illustrative/i,id);assert.match(placePhotos[id].caption,/not /i,id);
   }
   assert.match(placePhotos['base-1-2'].caption,/not Yamanto Central/i);
   assert.match(placePhotos['plan2-09-koala'].caption,/not the Koala Hospital/i);
+  assert.throws(()=>validatePhotoSelection([...picks,{...picks[0],id:'undocumented-copy'}]),/Undocumented duplicate/);
+  const alias=picks.find(item=>item.aliasOf)!;
+  assert.throws(()=>validatePhotoSelection([...picks.filter(item=>item.id!==alias.id),{...alias,credit:'Someone else'}]),/Invalid reviewed alias/);
 });
 
 test('photo identity works across thumbnail sizes and hashes; missing or renamed stops never use a regional fallback',()=>{

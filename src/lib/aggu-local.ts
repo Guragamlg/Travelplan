@@ -1,5 +1,6 @@
 import { projectedDays, projectedLogistics } from './trip-dynamic';
 import { ATTRACTION_RESEARCH_DATE } from '@/data/attractions';
+import { convoyBackups,convoyHubs,convoySafety } from './convoy';
 import { currentDayAlert, visibleDayNotes, visibleExpenses } from './trip-events';
 import { resolveTripDay, type AgguContextStop } from './aggu-context';
 import { parseAgguTool, toolMatchesUserIntent, type AgguToolCall } from './aggu-schema';
@@ -69,6 +70,21 @@ export function localAggu(message:string,_profile:string,selectedDay:number,stop
     const plan=linked.length?`Related current plan: ${linked.map(item=>`${item.name} on day ${item.day}`).join('; ')}.`:'This is an optional idea, not a stop or booking yet.';
     return {reply:`${attraction.name}: ${attraction.price.label}. ${attraction.price.basis} Ages: ${attraction.ages} ${plan} ${attraction.timing} ${attraction.tip} Research snapshot ${ATTRACTION_RESEARCH_DATE}, not a live quote. Verify availability, fees and terms: ${attraction.sources[0].url}`};
   }
+  // A dated itinerary request is not an EV request just because the plan or
+  // the question mentions a charge. Do not treat an arbitrary 'charge' (e.g.
+  // a credit-card fee) as a vehicle question. This remains a small explicit
+  // offline guide, not a general-purpose topic classifier.
+  const dayOverview=reference&&(/\b(?:show|summari[sz]e)\s+(?:me\s+)?(?:the\s+)?(?:day\s+\d+|(?:plan|itinerary)\b)/i.test(message)||
+    /\bwhat\s+(?:are\s+we\s+doing|(?:is|will be)\s+(?:the|our)\s+(?:plan|itinerary))\b/i.test(message));
+  if(dayOverview)return {reply:daySummary(day,stops,events)};
+  const evTopic=/\b(?:evs?|electric\s+(?:vehicles?|cars?)|ccs2|type\s*2|convoy)\b/i.test(message)||
+    /\b(?:(?:ev|car|vehicle|fast|dc|public)\s+charg(?:ers?|ing)|charg(?:ing|e)\s+(?:stations?|stops?|hubs?|points?))\b/i.test(message);
+  if(evTopic){
+    const hubs=convoyHubs.filter(hub=>!reference||hub.days.includes(day));
+    const leads=hubs.length?hubs.map(hub=>`${hub.name}: ${hub.charging.name}, ${hub.charging.address}, ${hub.charging.connector}, ${hub.charging.power}; fuel: ${hub.fuel.name}. ${hub.charging.source}`).join(' '):
+      'No paired hub is recorded for this day; the separate route backups below are general research, not necessarily nearby.';
+    return {reply:`Uncle’s EV model and usable range are not confirmed; check CCS2 DC, Type 2 AC, cable, apps, payment and roadside cover. ${convoySafety} Research leads (check operator status): ${leads} Separate backups, not paired fuel stops: ${convoyBackups.map(site=>`${site.name}, ${site.address}; ${site.source}`).join(' ')}.`};
+  }
   if(reference||/\b(?:selected day|this day|today’s plan|today's plan|our itinerary)\b/i.test(message))return {reply:daySummary(day,stops,events)};
   if(/\b(fuel|petrol|diesel)\b/i.test(message))return {reply:'For 91 and 95 RON prices, compare Petrol Spy or NSW FuelCheck and keep notes in Dad’s dashboard. Original 2026 RAV4 research indicated 95 RON; your current vehicle may differ, so check its fuel-door label and manual. I won’t invent pump prices.'};
   if(/\b(parking|park\s*n|car\s*park)\b/i.test(message))return {reply:'Springfield Central has commuter park-and-ride parking. Conditions and availability can change; check signs, clearance and the official source before leaving the car.'};
@@ -76,6 +92,6 @@ export function localAggu(message:string,_profile:string,selectedDay:number,stop
     const car=projectedLogistics(events).rentalCar;
     return {reply:`Current shared plan: ${car.vehicle}. Pickup: ${car.pickupBranch}, ${car.pickupTime}. Return: ${car.returnBranch}, ${car.returnTime}. Fuel: ${car.fuelType}. Original research for Hertz Ipswich Downtown, 501 Warwick Road, Yamanto: normally closed Sunday 3 January; confirm actual branch hours and authorised return arrangements. Planner edits do not change the booking.`};
   }
-  if(/\b(demerit|road\s+rules|time\s+zone)\b/i.test(message))return {reply:'NSW is one hour ahead of Queensland during this trip. NSW double demerits apply 24 December 2026–3 January 2027 for specified offences; the 19–22 December Sydney drive is before that period. Queensland applies double points year-round for specified repeat offences within 12 months. Check official rules.'};
+  if(/\b(demerit|road\s+rules|time\s+zone)\b/i.test(message))return {reply:'NSW is one hour ahead of Queensland during this trip. NSW double demerits apply 24 December 2026–3 January 2027 for specified offences; the 24 December northbound drive is within that period. Queensland applies double points year-round for specified repeat offences within 12 months. Check official rules.'};
   return {reply:override?'Override is active, but hosted AI is unavailable. The local guide can show the current itinerary for a date or numbered day.':'Hosted AI is unavailable, so I can’t answer that open-ended question here. The local guide can show the current itinerary for a date or numbered day, or handle an explicit trip change.'};
 }

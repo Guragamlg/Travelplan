@@ -217,7 +217,7 @@ try{
   const envelope=[...events.values()].find(event=>children(event).some(child=>child.data.name==='Cloud detailed lookout'));
   const photoEvent=children(envelope).find(event=>event.data.name==='Cloud detailed lookout');assert.ok(Object.keys(envelope.data).length<=15);assert.ok(Object.keys(photoEvent.data).length>15);assert.equal(photoEvent.data.photoLicenseUrl,photo.licenseUrl);
   assert.deepEqual(batch(envelope).notify,[]);await photoAlert;assert.equal(notify.filter(id=>id===envelope.id).length,1,'ordinary coordinated changes get one general room alert');
-  await pa.getByRole('button',{name:'Close',exact:true}).click();await pb.getByRole('button',{name:'Days',exact:true}).click();await pb.getByRole('button',{name:/Koalas, lookouts/}).click();
+  await pa.getByRole('button',{name:'Close',exact:true}).click();await pb.getByRole('button',{name:'Days',exact:true}).click();await pb.getByRole('button',{name:/Koalas & a city lookout/}).click();
   await pb.evaluate(()=>window.dispatchEvent(new Event('focus')));
   const sharedPhoto=pb.locator('.stop-item').filter({has:pb.getByRole('heading',{name:/Cloud detailed lookout/})});await sharedPhoto.waitFor({timeout:20000});
   assert.match(await sharedPhoto.textContent(),/Mock Photographer/);assert.equal(await sharedPhoto.getByRole('link',{name:'CC BY-SA 3.0 au'}).getAttribute('href'),photo.licenseUrl);
@@ -232,19 +232,19 @@ try{
   const offlineWritten=pa.waitForResponse(response=>response.url().endsWith('/api/room')&&response.request().method()==='POST'&&response.ok()&&response.request().postDataJSON().action==='write'&&response.request().postDataJSON().events?.some(event=>children(event).some(child=>child.data.name==='Cloud family lookout')),{timeout:30000});
   await pa.getByRole('button',{name:'Close',exact:true}).click();await a.setOffline(false);await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));await offlineWritten;
   await pa.waitForFunction(()=>JSON.parse(localStorage.getItem('long-way-push-outbox-v1')||'[]').length===0,null,{timeout:20000});
-  await pb.getByRole('button',{name:'Days',exact:true}).click();await pb.getByRole('button',{name:/Koalas, lookouts/}).click();await pb.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await pb.getByRole('button',{name:'Days',exact:true}).click();await pb.getByRole('button',{name:/Koalas & a city lookout/}).click();await pb.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await pb.getByRole('heading',{name:'Cloud family lookout'}).waitFor({timeout:20000});
   await pb.getByRole('button',{name:'Open Aggu’s AI'}).click();await pb.getByLabel('Ask Aggu’s AI').fill('Move \"Cloud family lookout\" to day 4');await pb.getByRole('button',{name:'Send message'}).click();
   const moveWritten=pb.waitForResponse(response=>response.url().endsWith('/api/room')&&response.request().method()==='POST'&&response.ok()&&response.request().postDataJSON().action==='write'&&response.request().postDataJSON().events?.some(event=>batch(event)?.label==='Move or update stop'),{timeout:30000});
   await pb.getByRole('button',{name:'Apply change'}).click();await pb.getByText(/Move or update stop saved on this device/).waitFor();await moveWritten;
-  await pa.getByRole('button',{name:'Days',exact:true}).click();await pa.getByRole('button',{name:/Brisbane for fifty cents/}).click();await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await pa.getByRole('button',{name:'Days',exact:true}).click();await pa.getByRole('button',{name:/A slow South Bank day/}).click();await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await pa.getByRole('heading',{name:'Cloud family lookout'}).waitFor({timeout:20000});
   await pb.getByRole('button',{name:'Undo move or update stop'}).click();await pb.getByText('REVIEW THE RESTORE',{exact:true}).waitFor();
   const undoConfirm=pb.getByLabel(/I reviewed the core, destructive or multiple changes/);if(await undoConfirm.count())await undoConfirm.check();
   const undoWritten=pb.waitForResponse(response=>response.url().endsWith('/api/room')&&response.request().method()==='POST'&&response.ok()&&response.request().postDataJSON().action==='write'&&response.request().postDataJSON().events?.some(event=>batch(event)?.label==='Undo Move or update stop'&&batch(event)?.undoOf),{timeout:30000});
   await pb.getByRole('button',{name:'Apply change',exact:true}).click();await pb.getByText(/Undo Move or update stop saved on this device/).first().waitFor();await undoWritten;
   await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));await pa.getByRole('heading',{name:'Cloud family lookout'}).waitFor({state:'hidden',timeout:20000});
-  await pa.getByRole('button',{name:/Koalas, lookouts/}).click();await pa.getByRole('heading',{name:'Cloud family lookout'}).waitFor({timeout:20000});
+  await pa.getByRole('button',{name:/Koalas & a city lookout/}).click();await pa.getByRole('heading',{name:'Cloud family lookout'}).waitFor({timeout:20000});
   await pb.getByRole('button',{name:'Close',exact:true}).click();
 
   // A note editor opened before another phone's update must refuse to overwrite

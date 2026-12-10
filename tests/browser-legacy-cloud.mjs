@@ -58,7 +58,7 @@ try{
   const update=written(b,item=>item.kind==='note'&&item.data.note==='Optional idea: Changed by the previous client.');
   await b.getByRole('button',{name:'Save note'}).click();await update;
   await detail.getByRole('button',{name:'Close',exact:true}).click();await a.getByRole('button',{name:'Day by day',exact:true}).click();
-  await a.getByRole('button',{name:/Mountains or beach/}).click();await focus(a);
+  await a.getByRole('button',{name:/Darling Harbour, together/}).click();await focus(a);
   const newStop=a.locator('.stop-item').filter({has:a.getByRole('heading',{name:'Sydney Action Park',exact:true})});
   await newStop.getByText('Optional idea: Changed by the previous client.',{exact:true}).waitFor({timeout:30000});
   assert.match(await newStop.textContent(),/OPTIONAL.*Mary and Andrew/s);
