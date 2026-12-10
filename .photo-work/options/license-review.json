@@ -41,7 +41,7 @@
     {
       "id": "plan2-11-seaworld",
       "title": "File:Sea World (Australia) 01.jpg",
-      "expectedCredit": "Telluride",
+      "expectedCredit": "TELLURIDE 749",
       "artist": "Telluride",
       "specifiedAttribution": "TELLURIDE 749",
       "expectedLicense": "CC BY-SA 3.0",
@@ -62,5 +62,6 @@
       "restrictions": "",
       "sha1Matches": true
     }
-  ]
+  ],
+  "problems": []
 }
