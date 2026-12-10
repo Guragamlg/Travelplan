@@ -11,7 +11,7 @@ const picks=[
 ['base-2-0','base-2-0',"Curator's house in the City Botanic Gardens, Brisbane, Queensland, 2020, 02",'Illustrative · Brisbane Botanic Gardens, not the family home',true],
 ['base-2-1','base-2-1','Family eating meal.jpg','Illustrative · a family meal, not our relatives',true],
 ['base-3-0','_rav4','2024 Toyota RAV4 Cruiser Hybrid front','Illustrative · RAV4 Hybrid, not our rental car or branch',true],
-['base-3-3','base-3-3','Lone Pine Koala Sanctuary, Fig Tree Pocket, Brisbane, Austrálie 22','Lone Pine Koala Sanctuary, Brisbane'],
+['base-3-3','_koalaexact','Koala Jump.jpg','Koala at Lone Pine Koala Sanctuary, Brisbane'],
 ['base-3-4','base-3-4','Brisbane CBD seen from Mount Coot-tha Lookout, 2025, 01','Brisbane from Mount Coot-tha Lookout'],
 ['base-3-5','base-3-5','Streets Beach, South Bank Parklands, Brisbane, 2020, 01','Streets Beach, South Bank'],
 ['base-4-0','base-4-0','Springfield Central Railway Station, Queensland, December 2013','Springfield Central railway station'],
@@ -23,7 +23,7 @@ const picks=[
 ['plan2-05-groceries','_groceries','Fruit section of a grocery store','Illustrative · a grocery produce section',true],
 ['plan2-06-departure','plan2-06-departure','Captain Cook Bridge South Brisbane Reach Brisbane River P1230586','Illustrative · Brisbane’s Captain Cook Bridge, not our convoy',true],
 ['plan2-06-ballina','plan2-06-ballina','Ballina waterfront residences','Ballina waterfront, NSW'],
-['plan2-06-coffs','plan2-06-coffs',"Australian Icon ' The Big Banana' located in Coffs Harbour, Australian icon.jpg",'The Big Banana, Coffs Harbour'],
+['plan2-06-coffs','plan2-06-coffs','Big Banana 50 Years.jpg','The Big Banana’s 50th anniversary, Coffs Harbour'],
 ['plan2-06-heatherbrae','plan2-06-heatherbrae','Nabiac Buildings - panoramio','Nabiac, NSW'],
 ['plan2-06-sydney','plan2-06-sydney','High Street, Millers Point 04','Illustrative · Millers Point terraces, not our accommodation',true],
 ['plan2-07-quay','plan2-07-quay','Sydney Opera House from Circular Quay, 2023, 01','Sydney Opera House from Circular Quay'],
@@ -58,12 +58,12 @@ const picks=[
 ['plan2-13-harbourtown','plan2-13-harbourtown','Harbour Town Shopping Centre on the Gold Coast 01','Harbour Town, Gold Coast'],
 ['plan2-13-water','plan2-13-water','WetnWild Water World entrance sign','Wet’n’Wild entrance, Gold Coast'],
 ['plan2-13-broadbeach','plan2-13-broadbeach','Broadbeach beach looking south','Broadbeach, Gold Coast'],
-['plan2-14-dreamworld','plan2-14-dreamworld','2024-10-04 Dreamworld 006','Dreamworld, Gold Coast'],
+['plan2-14-dreamworld','plan2-14-dreamworld','2024-10-04 Dreamworld 029','Dreamworld entrance, Gold Coast, 2024'],
 ['plan2-14-skypoint','plan2-14-skypoint','Looking north from the Q1 (SkyPoint), Gold Coast','Looking north from SkyPoint, Gold Coast'],
-['plan2-14-pass','plan2-14-pass','2024-10-04 Dreamworld 021','Illustrative · Dreamworld; check any pass inclusions',true],
+['plan2-14-pass','plan2-14-pass','2024-10-04 Dreamworld 010','Illustrative · Dreamworld in 2024; check pass inclusions',true],
 ['plan2-15-moreton','plan2-15-moreton','Tangalooma Resort on Moreton Island','Tangalooma, Moreton Island'],
 ['plan2-15-straddie','plan2-15-straddie','North Stradbroke Island (Cylinder Beach)','Cylinder Beach, North Stradbroke Island'],
-['plan2-16-zoo','plan2-16-zoo','Crocoseum -Australia Zoo','Crocoseum at Australia Zoo'],
+['plan2-16-zoo','plan2-16-zoo','Alligator - Australia Zoo','Wildlife at Australia Zoo'],
 ['plan2-16-glasshouse','plan2-16-glasshouse','Glass House Mountains, Queensland, Australia.jpg','Glass House Mountains, Queensland'],
 ['plan2-16-mooloolaba','plan2-16-mooloolaba','Mooloolaba Beach, Queensland, 2020, 01','Mooloolaba Beach, Sunshine Coast'],
 ['plan2-17-currumbin','plan2-17-currumbin','Currumbin Wildlife Sanctuary entrance','Currumbin Wildlife Sanctuary entrance'],
@@ -88,7 +88,7 @@ for(const [id,group,needle,caption,illustrative=false] of picks){
   const matches=(source[group]?.candidates||[]).filter(c=>c.title.toLowerCase().includes(needle.toLowerCase()));
   if(matches.length!==1)throw new Error(`${id}: expected one candidate for ${needle}, got ${matches.length}`);
   const c=matches[0];
-  if(!c.url||!c.source||!c.artist||!c.license||!c.sha1||!/^image\/(jpeg|png|webp)$/.test(c.mime)||seen.has(c.sha1))throw new Error(`${id}: bad or duplicate source ${c.title}`);
+  if(!c.url||!c.source||!c.artist||/\b(?:unknown|anonymous|uncredited)\b/i.test(c.artist)||!c.license||!(/^(CC BY(?:-SA)? [234]\.[05]|CC0|Public domain)$/i.test(c.license))||(c.license.startsWith('CC BY')&&!/^https:\/\/creativecommons\.org\//.test(c.licenseUrl))||c.restrictions||!c.sha1||!/^image\/(jpeg|png|webp)$/.test(c.mime)||seen.has(c.sha1))throw new Error(`${id}: bad or duplicate source ${c.title}`);
   seen.add(c.sha1);
   selected.push({id,stopName:byId.get(id),caption,alt:caption,illustrative,title:c.title,url:c.url,source:c.source,credit:c.artist,license:c.license,licenseUrl:c.licenseUrl,sha1:c.sha1,sourceWidth:c.width,sourceHeight:c.height,sourceDescription:c.description});
 }

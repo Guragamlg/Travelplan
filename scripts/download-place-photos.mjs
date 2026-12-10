@@ -8,6 +8,8 @@ if(picks.length!==75||new Set(picks.map(p=>p.id)).size!==75||new Set(picks.map(p
 const headers={'User-Agent':'TheLongWayFamilyTrip/2.0 (licensed offline photo verification; https://github.com/Guragamlg/Travelplan)'};
 await mkdir('public/places',{recursive:true});await mkdir('src/data',{recursive:true});
 const verifiedAt=new Date().toISOString(),records={};let cursor=0;
+let previous={};
+try{const old=await readFile('src/data/placePhotos.ts','utf8');previous=JSON.parse(old.slice(old.indexOf(' = ')+3).trim().replace(/;$/,''));}catch{/* First download. */}
 function licenseLink(item){
   const match=item.license.match(/^CC BY(-SA)? ([\d.]+)$/i);
   if(match)return `https://creativecommons.org/licenses/by${match[1]?'-sa':''}/${match[2]}/`;
@@ -16,6 +18,10 @@ function licenseLink(item){
 }
 async function download(item){
   if(!/^[a-z0-9-]+$/.test(item.id)||!/^https:\/\/(?:thumb|upload)\.wikimedia\.org\//.test(item.url)||!/^https:\/\/commons\.wikimedia\.org\/wiki\/File:/.test(item.source))throw new Error(`Unsafe entry: ${item.id}`);
+  const old=previous[item.id];
+  if(old&&old.sha1===item.sha1&&old.source===item.source&&old.credit===item.credit&&old.license===item.license&&old.caption===item.caption&&old.alt===item.alt&&old.illustrative===item.illustrative&&old.stopName===item.stopName){
+    try{const bytes=await readFile(`public/places/${item.id}.jpg`);if(createHash('sha256').update(bytes).digest('hex')===old.localSha256){records[item.id]=old;console.log(`${item.id}: retained verified local file`);return;}}catch{/* Reacquire a missing file. */}
+  }
   let buffer;
   for(let attempt=0;attempt<5;attempt++){
     try{

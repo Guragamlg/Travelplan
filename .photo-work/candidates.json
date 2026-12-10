@@ -13080,5 +13080,27 @@
         "restrictions": ""
       }
     ]
+  },
+  "_koalaexact": {
+    "query": "koala \"Lone Pine\"",
+    "candidates": [
+      {
+        "title": "File:Koala Jump.jpg",
+        "pageid": 10898705,
+        "description": "The picture of a koala jumping to another branch at the Lone Pine Koala Sanctuary",
+        "categories": "Koalas in trees|Phascolarctos cinereus in Lone Pine Koala Sanctuary",
+        "width": 800,
+        "height": 573,
+        "mime": "image/jpeg",
+        "sha1": "ba375f8cbc03dad0768d554a14a42f2253a55449",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/4/46/Koala_Jump.jpg",
+        "original": "https://upload.wikimedia.org/wikipedia/commons/4/46/Koala_Jump.jpg",
+        "source": "https://commons.wikimedia.org/wiki/File:Koala_Jump.jpg",
+        "artist": "Rainbow606",
+        "license": "CC BY 3.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+        "restrictions": ""
+      }
+    ]
   }
 }
