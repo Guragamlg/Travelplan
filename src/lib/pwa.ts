@@ -1,4 +1,4 @@
-const SHELL_VERSION = 'long-way-shell-v12';
+const SHELL_VERSION = 'long-way-shell-v13';
 
 export async function prepareOffline(): Promise<boolean> {
   if (!('serviceWorker' in navigator) || !('caches' in window)) return false;
@@ -9,7 +9,7 @@ export async function prepareOffline(): Promise<boolean> {
     const pending = registration.installing || registration.waiting || (registration.active?.state === 'activating' ? registration.active : null);
     if (pending && pending.state !== 'activated') {
       await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => { pending.removeEventListener('statechange', change); reject(new Error('Offline update timed out.')); }, 30000);
+        const timer = setTimeout(() => { pending.removeEventListener('statechange', change); reject(new Error('Offline update timed out.')); }, 120000);
         const change = () => {
           if (pending.state === 'activated' || pending.state === 'redundant') {
             clearTimeout(timer); pending.removeEventListener('statechange', change);
@@ -30,7 +30,7 @@ export async function prepareOffline(): Promise<boolean> {
     if (!urls.some(url => /\.js(?:\?|$)/.test(url)) || !urls.some(url => /\.css(?:\?|$)/.test(url))) return false;
     return await new Promise(resolve => {
       const channel = new MessageChannel();
-      const timeout = setTimeout(() => { channel.port1.close(); resolve(false); }, 30000);
+      const timeout = setTimeout(() => { channel.port1.close(); resolve(false); }, 120000);
       channel.port1.onmessage = event => {
         clearTimeout(timeout); channel.port1.close();
         resolve(Boolean(event.data?.ready) && event.data?.version === SHELL_VERSION);

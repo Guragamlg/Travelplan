@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {calendarText, createPlacePDF, createTripPDF} from '../src/lib/documents';
+import {calendarText, createDayPDF, createPlacePDF, createTripPDF} from '../src/lib/documents';
+import {readFile} from 'node:fs/promises';
+import {placePhoto} from '../src/lib/place-photos';
 import {days,chapters} from '../src/lib/trip';
 import {placesForDay} from '../src/lib/trip-events';
 import type {TripEvent} from '../src/lib/storage';
@@ -46,4 +48,26 @@ test('Sunday rental return is an all-day reminder, without an invented counter a
   assert.match(ics,/after-hours key drop/);
   assert.equal(ics.split('BEGIN:VEVENT').length-1,1);
   assert.ok(!ics.includes('20261219T000000Z'));
+});
+
+
+test('place, day and master PDF builders embed the selected photos with source and licence',async()=>{
+  const photos:Record<string,Uint8Array>={};
+  for(const day of days)for(const place of day.places){const photo=placePhoto(day,place)!;photos[photo.localUrl!]=await readFile(`public${photo.localUrl}`);}
+  const place=createPlacePDF(days[0],days[0].places[0],photos).output();
+  assert.equal((place.match(/\/Subtype \/Image/g)||[]).length,1);assert.match(place,/Kgbo/);assert.match(place,/creativecommons\.org/);assert.match(place,/commons\.wikimedia\.org/);
+  const dayWithDunes=createDayPDF(days[8],[],photos);
+  const pageStreams=(dayWithDunes.internal as unknown as {pages:string[][]}).pages.slice(1).map(page=>page?.join('\n')||'');
+  for(const caption of ['Stockton Sand Dunes, Port Stephens','Illustrative · koala at Billabong Zoo, not the Koala Hospital']){
+    const stream=pageStreams.find(page=>page.includes(caption));assert.ok(stream,`missing ${caption}`);assert.match(stream,/\/I\d+ Do/);assert.match(stream,/creativecommons\.org/);
+  }
+  const day=createDayPDF(days[0],edits,photos).output();
+  assert.equal((day.match(/\/Subtype \/Image/g)||[]).length,3);assert.match(day,/Family detour/);assert.match(day,/PHOTO UNAVAILABLE/);assert.match(day,/not Yamanto Central/);
+  const master=createTripPDF([],photos).output();assert.equal((master.match(/\/Subtype \/Image/g)||[]).length,75);assert.match(master,/Illustrative/);assert.match(master,/not the Koala Hospital/);
+  const remote='https://upload.wikimedia.org/wikipedia/commons/thumb/1/12/Family_View.jpg/900px-Family_View.jpg';photos[remote]=photos['/places/base-3-4.jpg'];
+  const family:TripEvent={id:'family-photo-extra',kind:'place',createdAt:'2026-12-01T00:00:00Z',data:{day:1,name:'Family photo stop',note:'',photo:remote,photoSource:'https://commons.wikimedia.org/wiki/File:Family_View.jpg',photoCredit:'Creator',photoLicense:'CC BY 4.0',photoHash:'f'.repeat(40)}};
+  const populated=createTripPDF([family],photos);
+  const masterPages=(populated.internal as unknown as {pages:string[][]}).pages.slice(1).map(page=>page?.join('\n')||'');
+  const dayTwo=masterPages.find(page=>page.includes('DAY 2 | 2026-12-15'));assert.ok(dayTwo);assert.match(dayTwo,/Family home/,'day title and first stop should not be separated');
+  const missing=createPlacePDF(days[0],days[0].places[0]).output();assert.match(missing,/Photo unavailable in this export/);assert.match(missing,/commons\.wikimedia\.org/);
 });

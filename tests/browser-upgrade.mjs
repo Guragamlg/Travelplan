@@ -13,6 +13,7 @@ async function context(profile,options={}){
   await c.route('**/api/weather?*',r=>r.fulfill({json:{temperature:26,uv:8,observedAt:'2026-12-01T12:00',timezone:'Australia/Brisbane'}}));
   await c.route('**/api/fx',r=>r.fulfill({json:{rate:2.4,date:'2026-12-01',source:'Fawaz Ahmed exchange-api',fallback:false}}));
   await c.route('**/api/enrich-place?*',r=>r.fulfill({json:{name:'Test family lookout',latitude:-27.45,longitude:153.05,photo:null}}));
+  await c.route('**/api/place-photo',r=>r.fulfill({json:{photo:null}}));
   await c.route('**/api/radar?*',r=>{const url=new URL(r.request().url()),type=url.searchParams.get('type');return r.fulfill({json:{source:'OpenStreetMap test fixture',places:[{id:'osm-1',name:type==='parking'?'Test car park':type==='food'?'Test cafe':'Test fuel',type,lat:-27.45,lon:153.05,distanceKm:0.8,...(type==='parking'?{height:'2.1',charge:'$4/hour'}:{})}],pricesAvailable:false}});});
   // A mocked hosted provider exercises client-side review and projection, not live Gemini.
   await c.route('**/api/aggu-ai',r=>{

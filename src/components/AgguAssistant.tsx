@@ -10,6 +10,9 @@ import { localAggu } from '@/lib/aggu-local';
 import { parseAgguTool, toolMatchesUserIntent, type AgguToolCall } from '@/lib/aggu-schema';
 import { prepareAgguAction, type ActionPlan } from '@/lib/aggu-actions';
 import { safeSharedEvent } from '@/lib/validate-shared-event';
+import {findPlacePhoto,photoAlreadyUsed,photoEventFields} from '@/lib/place-photo-client';
+import type {ResolvedPlacePhoto} from '@/lib/place-photos';
+import {PhotoAttribution} from './PlacePhoto';
 import type { RadarPlace, RadarType } from '@/lib/radar';
 import { Dialog } from './ui';
 import { useProfile } from './ProfileContext';
@@ -18,7 +21,7 @@ import { useCloud } from './CloudContext';
 import { RadarResults } from './NearbyRadar';
 
 type Message={id:number;role:'user'|'assistant';text:string;provider?:string;search?:{places:RadarPlace[];source?:string;type:RadarType}};
-type Pending={call:AgguToolCall;plan:ActionPlan;suggested?:{name:string;lat:number;lon:number;use:boolean};locationMessage?:string};
+type Pending={call:AgguToolCall;plan:ActionPlan;suggested?:{name:string;lat:number;lon:number;use:boolean};locationMessage?:string;photo?:ResolvedPlacePhoto;usePhoto?:boolean;photoMessage?:string};
 type Undo={kind:'place'|'stop-change'|'expense'|'day-note';targetId:string;eventId:string;day:number;label:string};
 const profileIds=['guragam','dad','mom','uncle','brother'];
 function storageKey(profile:string){return `long-way-aggu-session-${profile}`;}
@@ -44,6 +47,7 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
   const say=(role:'assistant'|'user',text:string,provider?:string,search?:Message['search'])=>setMessages(items=>[...items,{id:++counter.current,role,text,provider,search}]);
   const prepare=async(call:AgguToolCall,run:number)=>{
     let candidate=call,locationMessage:string|undefined,suggested:Pending['suggested'];
+    const image=call.name==='add_itinerary_stop'&&online?findPlacePhoto(call.args.title,days[call.args.dayNumber-1].location,projected).catch(()=>null):null;
     if(call.name==='add_itinerary_stop'&&!call.args.coordinates){
       locationMessage=online?'No reliable map pin was found. You can still add this stop without one.':'Offline: add the stop now; a map pin can be added later.';
       if(online&&call.args.title.length>=2)try{
@@ -55,8 +59,10 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
         }
       }catch{/* A missing online lookup never prevents an offline-first edit. */}
     }
+    const photo=image?await image:null;
+    const photoMessage=call.name==='add_itinerary_stop'&&!photo?(online?'No distinct verified photo was found; this stop will show Photo unavailable.':'Offline: this stop will show Photo unavailable.') : undefined;
     if(run!==version.current)return;
-    try{setPending({call:candidate,plan:prepareAgguAction(candidate,events),suggested,locationMessage});setConfirmCore(false);setNotice('');}
+    try{setPending({call:candidate,plan:prepareAgguAction(candidate,events),suggested,locationMessage,photo:photo||undefined,usePhoto:false,photoMessage});setConfirmCore(false);setNotice('');}
     catch(error){say('assistant',error instanceof Error?error.message:'I couldn’t prepare that change.');}
   };
   const nearby=async(call:Extract<AgguToolCall,{name:'search_nearby_for_dad'}>,run:number)=>{
@@ -127,9 +133,14 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
     try{
       if(plan.targetId){const current=allTripStops(events).find(stop=>stop.id===plan.targetId);if(!current||current.deleted||current.revision!==plan.expectedRevision)throw new Error('This stop changed while you were reviewing it. Ask again to see the latest version.');}
       const kind=plan.kind==='place'?'place':plan.kind==='expense'?'expense':'note';
-      if(!safeData(kind,plan.data))throw new Error('That change cannot be shared safely. Shorten or revise the details.');
+      const data={...plan.data};
+      if(kind==='place'&&pending.usePhoto&&pending.photo){
+        if(photoAlreadyUsed(pending.photo,allTripStops(events)))throw new Error('This photo is now used by another stop. Cancel and search again, or add the stop without it.');
+        Object.assign(data,photoEventFields(pending.photo));
+      }
+      if(!safeData(kind,data))throw new Error('That change cannot be shared safely. Shorten or revise the details.');
       const expectedStop=plan.targetId&&plan.expectedRevision?{id:plan.targetId,revision:plan.expectedRevision}:undefined;
-      const event=addEvent(kind,plan.data,plan.expectedRevision,expectedStop),targetId=plan.targetId||event.id;
+      const event=addEvent(kind,data,plan.expectedRevision,expectedStop),targetId=plan.targetId||event.id;
       setLastUndo({kind:plan.kind,targetId,eventId:event.id,day:plan.day,label:plan.title});
       setPending(null);setNotice(`${plan.title} saved on this device. ${cloud.room?'Family sync will share it when connected.':'Join the family room or share a QR to sync it.'}`);
       say('assistant',`${plan.title} saved. The itinerary, map and export use the updated plan.`,'saved locally');
@@ -165,13 +176,15 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
         {pending&&<div className="aggu-diff"><div className="aggu-diff-heading"><span><Sparkles size={15}/> REVIEW THE CHANGE</span><strong>{pending.plan.title}</strong></div><dl>{pending.plan.rows.map((row,index)=><div key={`${row.label}-${index}`}><dt>{row.label}</dt><dd>{row.before!==undefined&&<><del>{row.before}</del><ArrowRight size={13}/></>}{row.after}</dd></div>)}</dl>
           {pending.suggested&&<label className="aggu-confirm"><input type="checkbox" checked={pending.suggested.use} onChange={event=>toggleSuggestion(event.target.checked)}/><span>Use suggested map pin for {pending.suggested.name}. Approximate; verify the match.</span></label>}
           {pending.locationMessage&&<p className="form-help">{pending.locationMessage}</p>}
+          {pending.photo&&<div className="suggestion-block"><div className="enrich-preview"><img src={pending.photo.url} alt={pending.photo.alt} onError={()=>setPending(current=>current?{...current,photo:undefined,usePhoto:false,photoMessage:'The suggested image could not be loaded; this stop will show Photo unavailable.'}:current)}/><small><strong>{pending.photo.caption}</strong><br/><PhotoAttribution photo={pending.photo}/></small></div><label className="aggu-confirm"><input type="checkbox" checked={pending.usePhoto===true} onChange={event=>setPending(current=>current?{...current,usePhoto:event.target.checked}:current)}/><span>This image matches; use it for this stop.</span></label></div>}
+          {pending.photoMessage&&<p className="form-help">{pending.photoMessage}</p>}
           {pending.plan.core&&<label className="aggu-confirm core-confirm"><input type="checkbox" checked={confirmCore} onChange={event=>setConfirmCore(event.target.checked)}/><span>I understand this is a core arrival, rental or departure anchor and still want to remove it.</span></label>}
           <p className="form-help">Changes are shared with the family room and included in trip exports. Review before saving.</p><div className="aggu-diff-actions"><button className="btn btn-primary" disabled={pending.plan.core&&!confirmCore} onClick={apply}><Check size={15}/> Apply change</button><button className="btn btn-ghost" onClick={()=>setPending(null)}>Cancel</button></div></div>}
         {notice&&<div className="aggu-notice" role="status">{notice}{lastUndo&&<button onClick={undo}><RotateCcw size={13}/> Undo {lastUndo.label.toLowerCase()}</button>}</div>}
         <div ref={end}/>
       </div>
       <form className="aggu-composer" onSubmit={event=>{event.preventDefault();void send();}}><label className="sr-only" htmlFor="aggu-input">Ask Aggu’s AI</label><textarea id="aggu-input" rows={2} maxLength={1200} value={input} onChange={event=>setInput(event.target.value)} placeholder="Ask about the trip…" onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void send();}}}/><button className="aggu-send" type="submit" disabled={!input.trim()||busy} aria-label="Send message"><Send size={17}/></button></form>
-      <p className="aggu-privacy">Trip-only is a helpful guardrail, not security. Your question, recent chat, current stops and shareable stop notes, day notes and expenses go to a configured AI provider. Device-only notes and the room key are not sent. Don’t share secrets. <button onClick={()=>{onClose();onSync();}}>Family sync</button></p>
+      <p className="aggu-privacy">Trip-only is a helpful guardrail, not security. Your question, recent chat, current stops and shareable stop notes, day notes and expenses go to a configured AI provider. When preparing an added stop, its name and general day area may also be sent to Wikimedia Commons for a photo suggestion. Device-only notes and the room key are not sent. Don’t share secrets. <button onClick={()=>{onClose();onSync();}}>Family sync</button></p>
       <button className="aggu-day-link" onClick={()=>{onClose();onDay(selectedDay);}}><MapPin size={13}/> Open day {selectedDay}</button>
     </Dialog>}
   </>;

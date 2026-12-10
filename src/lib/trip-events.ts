@@ -1,6 +1,9 @@
 import type { TripEvent } from './storage';
 import { days, type Day, type Place, type PlaceKind } from './trip';
 import { legacyDays } from './trip-legacy-v1';
+import { placePhotos } from '../data/placePhotos';
+import { photoIdentityKeys } from './photo-identity';
+import { safeSharedEvent } from './validate-shared-event';
 import { CORE_STOP_IDS, DAY_NOTE_TARGET, STOP_NOTE_PREFIX, parseEntryChange, parseStopChange } from './trip-mutations';
 
 export type TripStop = Place & { id:string; day:number; order:number; deleted:boolean; core:boolean; revision:string; legacy?:boolean };
@@ -36,18 +39,24 @@ export function allTripStops(events:TripEvent[], baseline:Day[]=days):TripStop[]
   }
   for(const event of sorted){
     if(event.kind!=='place')continue;
-    const {name,note,free,lat,lon,photo,photoSource,photoCredit,photoLicense,category,time,address,estimatedCostAud}=event.data;
+    const {name,note,free,lat,lon,photo,photoSource,photoCredit,photoLicense,photoAlt,photoCaption,photoHash,photoLicenseUrl,category,time,address,estimatedCostAud}=event.data;
     const coordinates: [number,number] | undefined = typeof lat==='number' && typeof lon==='number' && lat>=-90 && lat<=90 && lon>=-180 && lon<=180 ? [lat,lon] : undefined;
-    const safePhoto=typeof photo==='string'&&(photo.startsWith('https://upload.wikimedia.org/')||photo.startsWith('https://thumb.wikimedia.org/'));
-    const safeSource=typeof photoSource==='string'&&(photoSource.startsWith('https://commons.wikimedia.org/wiki/File:')||photoSource.startsWith('https://en.wikipedia.org/wiki/File:'));
-    const attributed=safePhoto&&safeSource&&typeof photoCredit==='string'&&!!photoCredit.trim()&&typeof photoLicense==='string'&&!!photoLicense.trim();
+    // Older auto-enriched photos were not explicitly confirmed and may match a
+    // different place. Keep the underlying event, but do not display that image.
+    // New suggestions carry their original SHA-1 after a human has reviewed them.
+    const imageFields={photo,photoSource,photoCredit,photoLicense,photoHash,
+      ...(photoAlt!==undefined?{photoAlt}:{}),...(photoCaption!==undefined?{photoCaption}:{}),...(photoLicenseUrl!==undefined?{photoLicenseUrl}:{})};
+    const attributed=typeof photoHash==='string'&&safeSharedEvent({id:'photo-check',kind:'place',createdAt:event.createdAt,
+      data:{day:event.data.day,name:'Photo check',note:'',...imageFields}});
     const day=Number(event.data.day), id=event.id;
     const stop:TripStop={id,day,order:1000+stops.length,deleted:false,core:false,revision:id,name:String(name),note:String(note),
       kind:typeof category==='string'&&kinds.includes(category as PlaceKind)?category as PlaceKind:'sight',free:free===true,coordinates,
       ...(typeof time==='string'?{time}:{}),...(typeof address==='string'?{address}:{}),
       ...(typeof estimatedCostAud==='number'?{estimatedCostAud}:{}),
       photoUrl:attributed?photo as string:undefined,photoSource:attributed?photoSource as string:undefined,
-      photoCredit:attributed?photoCredit as string:undefined,photoLicense:attributed?photoLicense as string:undefined};
+      photoCredit:attributed?photoCredit as string:undefined,photoLicense:attributed?photoLicense as string:undefined,
+      photoAlt:attributed&&typeof photoAlt==='string'?photoAlt:undefined,photoCaption:attributed&&typeof photoCaption==='string'?photoCaption:undefined,
+      photoHash:attributed&&typeof photoHash==='string'?photoHash:undefined,photoLicenseUrl:attributed&&typeof photoLicenseUrl==='string'?photoLicenseUrl:undefined};
     if(!byId.has(id)){stops.push(stop);byId.set(id,stop);}
   }
   const beforeChange=new Map<string,TripStop>();
@@ -70,7 +79,12 @@ export function allTripStops(events:TripEvent[], baseline:Day[]=days):TripStop[]
       else {
         const patch=change.patch;
         if(patch.day!==undefined&&patch.day!==stop.day){stop.day=patch.day;stop.order=1000+stops.length;}
-        if(patch.name!==undefined)stop.name=patch.name;
+        if(patch.name!==undefined&&patch.name!==stop.name){
+          stop.name=patch.name;
+          // An old image must never silently follow a renamed, different place.
+          stop.photoUrl=undefined;stop.photoSource=undefined;stop.photoCredit=undefined;stop.photoLicense=undefined;
+          stop.photoAlt=undefined;stop.photoCaption=undefined;stop.photoHash=undefined;stop.photoLicenseUrl=undefined;
+        }
         if(patch.note!==undefined)stop.note=patch.note;
         if(patch.kind!==undefined)stop.kind=patch.kind;
         if(patch.time!==undefined)stop.time=patch.time;
@@ -98,6 +112,18 @@ export function allTripStops(events:TripEvent[], baseline:Day[]=days):TripStop[]
         if(oldMatch||familyMatch||currentMatch){stop.note=String(event.data.note);stop.revision=event.id;}
       }
     }
+  }
+  // Concurrent offline edits can choose the same Wikimedia file. Resolve that
+  // deterministically after sync: baseline sources are reserved; then the first
+  // family event keeps the image and later duplicates display 'unavailable'.
+  const used=new Set(Object.values(placePhotos).flatMap(photoIdentityKeys));
+  for(const stop of stops){
+    if(placePhotos[stop.id]||!stop.photoUrl)continue;
+    const keys=photoIdentityKeys({url:stop.photoUrl,source:stop.photoSource,sha1:stop.photoHash});
+    if(!keys.length||keys.some(key=>used.has(key))){
+      stop.photoUrl=undefined;stop.photoSource=undefined;stop.photoCredit=undefined;stop.photoLicense=undefined;
+      stop.photoAlt=undefined;stop.photoCaption=undefined;stop.photoHash=undefined;stop.photoLicenseUrl=undefined;
+    }else for(const key of keys)used.add(key);
   }
   return stops;
 }

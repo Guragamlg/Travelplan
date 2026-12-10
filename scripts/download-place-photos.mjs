@@ -7,20 +7,28 @@ const picks=JSON.parse(await readFile('scripts/place-photo-selection.json','utf8
 if(picks.length!==75||new Set(picks.map(p=>p.id)).size!==75||new Set(picks.map(p=>p.sha1)).size!==75)throw new Error('Expected 75 unique stop and original photo IDs.');
 const headers={'User-Agent':'TheLongWayFamilyTrip/2.0 (licensed offline photo verification; https://github.com/Guragamlg/Travelplan)'};
 await mkdir('public/places',{recursive:true});await mkdir('src/data',{recursive:true});
-const verifiedAt=new Date().toISOString(),records={};let cursor=0;
+const records={};let cursor=0;
 let previous={};
-try{const old=await readFile('src/data/placePhotos.ts','utf8');previous=JSON.parse(old.slice(old.indexOf(' = ')+3).trim().replace(/;$/,''));}catch{/* First download. */}
+try{const old=await readFile('src/data/placePhotos.ts','utf8');const match=old.match(/export const placePhotos:[^=]+ = ([\s\S]*);\s*$/);if(match)previous=JSON.parse(match[1]);}catch{/* First download. */}
 function licenseLink(item){
   const match=item.license.match(/^CC BY(-SA)? ([\d.]+)$/i);
   if(match)return `https://creativecommons.org/licenses/by${match[1]?'-sa':''}/${match[2]}/`;
   if(item.license==='CC0')return 'https://creativecommons.org/publicdomain/zero/1.0/';
   return '';
 }
+function record(item,localSha256){
+  return {stopName:item.stopName,url:item.url,localUrl:`/places/${item.id}.jpg`,source:item.source,credit:item.credit,license:item.license,licenseUrl:licenseLink(item),
+    caption:item.caption,alt:item.alt,illustrative:item.illustrative,...(item.focus?{focus:item.focus}:{}),sha1:item.sha1,localSha256};
+}
 async function download(item){
   if(!/^[a-z0-9-]+$/.test(item.id)||!/^https:\/\/(?:thumb|upload)\.wikimedia\.org\//.test(item.url)||!/^https:\/\/commons\.wikimedia\.org\/wiki\/File:/.test(item.source))throw new Error(`Unsafe entry: ${item.id}`);
   const old=previous[item.id];
-  if(old&&old.sha1===item.sha1&&old.source===item.source&&old.credit===item.credit&&old.license===item.license&&old.caption===item.caption&&old.alt===item.alt&&old.illustrative===item.illustrative&&old.stopName===item.stopName){
-    try{const bytes=await readFile(`public/places/${item.id}.jpg`);if(createHash('sha256').update(bytes).digest('hex')===old.localSha256){records[item.id]=old;console.log(`${item.id}: retained verified local file`);return;}}catch{/* Reacquire a missing file. */}
+  // Reuse identical, hash-checked bytes even when only a credit, caption or
+  // display focus changes. Metadata is always regenerated from the selection.
+  if(old&&old.sha1===item.sha1&&old.source===item.source){
+    try{const bytes=await readFile(`public/places/${item.id}.jpg`);const hash=createHash('sha256').update(bytes).digest('hex');
+      if(hash===old.localSha256){records[item.id]=record(item,hash);console.log(`${item.id}: retained hash-checked local file`);return;}
+    }catch{/* Reacquire a missing file. */}
   }
   let buffer;
   for(let attempt=0;attempt<5;attempt++){
@@ -38,14 +46,13 @@ async function download(item){
   if(convert.status!==0)throw new Error(`${item.id}: image conversion failed: ${convert.stderr}`);
   const bytes=await readFile(output);
   if(bytes.length<2000||bytes[0]!==0xff||bytes[1]!==0xd8)throw new Error(`${item.id}: invalid JPEG`);
-  records[item.id]={stopName:item.stopName,url:item.url,localUrl:`/places/${item.id}.jpg`,source:item.source,credit:item.credit,license:item.license,licenseUrl:licenseLink(item),
-    caption:item.caption,alt:item.alt,illustrative:item.illustrative,sha1:item.sha1,localSha256:createHash('sha256').update(bytes).digest('hex'),verifiedAt};
+  records[item.id]=record(item,createHash('sha256').update(bytes).digest('hex'));
   console.log(`${item.id}: ${bytes.length} bytes, verified ${item.source}`);
 }
 async function worker(){for(;;){const i=cursor++;if(i>=picks.length)return;await download(picks[i]);await new Promise(resolve=>setTimeout(resolve,100));}}
 await Promise.all(Array.from({length:2},worker));
 const ordered=Object.fromEntries(picks.map(item=>[item.id,records[item.id]]));
-const file=`// Generated from reviewed Wikimedia Commons files by scripts/download-place-photos.mjs.\n// Resized JPEGs are bundled for offline use; see each linked source/licence.\nexport type PlacePhotoInfo = { stopName:string; url:string; localUrl:string; source:string; credit:string; license:string; licenseUrl:string; caption:string; alt:string; illustrative:boolean; sha1:string; localSha256:string; verifiedAt:string };\nexport const placePhotos: Record<string,PlacePhotoInfo> = ${JSON.stringify(ordered,null,2)};\n`;
+const file=`// Generated from reviewed Wikimedia Commons files by scripts/download-place-photos.mjs.\n// Resized JPEGs are bundled for offline use; see each linked source/licence.\nexport type PlacePhotoInfo = { stopName:string; url:string; localUrl:string; source:string; credit:string; license:string; licenseUrl:string; caption:string; alt:string; illustrative:boolean; focus?:string; sha1:string; localSha256:string };\nexport const placePhotos: Record<string,PlacePhotoInfo> = ${JSON.stringify(ordered,null,2)};\n`;
 await writeFile('src/data/placePhotos.ts',file);
 const urls=picks.map(item=>`/places/${item.id}.jpg`);
 await writeFile('public/places/manifest.js',`// Generated with the stop photo registry.\nconst PLACE_PHOTOS = ${JSON.stringify(urls)};\n`);

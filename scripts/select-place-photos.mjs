@@ -90,7 +90,7 @@ for(const [id,group,needle,caption,illustrative=false] of picks){
   const c=matches[0];
   if(!c.url||!c.source||!c.artist||/\b(?:unknown|anonymous|uncredited)\b/i.test(c.artist)||!c.license||!(/^(CC BY(?:-SA)? [234]\.[05]|CC0|Public domain)$/i.test(c.license))||(c.license.startsWith('CC BY')&&!/^https:\/\/creativecommons\.org\//.test(c.licenseUrl))||c.restrictions||!c.sha1||!/^image\/(jpeg|png|webp)$/.test(c.mime)||seen.has(c.sha1))throw new Error(`${id}: bad or duplicate source ${c.title}`);
   seen.add(c.sha1);
-  selected.push({id,stopName:byId.get(id),caption,alt:caption,illustrative,title:c.title,url:c.url,source:c.source,credit:c.artist,license:c.license,licenseUrl:c.licenseUrl,sha1:c.sha1,sourceWidth:c.width,sourceHeight:c.height,sourceDescription:c.description});
+  selected.push({id,stopName:byId.get(id),caption,alt:caption,illustrative,title:c.title,url:c.url,source:c.source,credit:id==='plan2-11-seaworld'?'TELLURIDE 749':c.artist,license:c.license,licenseUrl:c.licenseUrl,sha1:c.sha1,sourceWidth:c.width,sourceHeight:c.height,sourceDescription:c.description,...(id==='plan2-09-koala'?{focus:'50% 0%'}:{})});
 }
 await writeFile('scripts/place-photo-selection.json',JSON.stringify(selected,null,2)+'\n');
 console.log(`Selected ${selected.length} distinct, attributed Commons images.`);

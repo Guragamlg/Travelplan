@@ -2,7 +2,7 @@ import { validEvent, type EventKind, type TripEvent } from './storage';
 import { categorySchema, ENTRY_CHANGE_TARGET, parseEntryChange, parseStopChange, STOP_CHANGE_TARGET, STOP_NOTE_PREFIX } from './trip-mutations';
 
 const fields:Record<EventKind,string[]>={
-  ping:['message','sender'], place:['day','name','note','free','lat','lon','photo','photoSource','photoCredit','photoLicense','category','time','address','estimatedCostAud'],
+  ping:['message','sender'], place:['day','name','note','free','lat','lon','photo','photoSource','photoCredit','photoLicense','photoAlt','photoCaption','photoHash','photoLicenseUrl','category','time','address','estimatedCostAud'],
   expense:['description','amount','category','day'], member:['memberId','name','role','status'],
   note:['day','target','note'], checklist:['list','item','done'],
 };
@@ -34,8 +34,11 @@ export function safeSharedEvent(value:unknown):value is TripEvent{
     const photoKeys=['photo','photoSource','photoCredit','photoLicense'];
     if(photoKeys.some(key=>data[key]!==undefined)){
       if(!safeUrl(data.photo,['upload.wikimedia.org','thumb.wikimedia.org'])||!safeUrl(data.photoSource,['commons.wikimedia.org','en.wikipedia.org'],true)||
-        typeof data.photoCredit!=='string'||!data.photoCredit.trim()||data.photoCredit.length>300||typeof data.photoLicense!=='string'||!data.photoLicense.trim()||data.photoLicense.length>100)return false;
-    }
+        typeof data.photoCredit!=='string'||!data.photoCredit.trim()||data.photoCredit.length>300||typeof data.photoLicense!=='string'||!data.photoLicense.trim()||data.photoLicense.length>100||
+        !optionalText('photoAlt',250)||!optionalText('photoCaption',250)||
+        (data.photoHash!==undefined&&(typeof data.photoHash!=='string'||!/^[a-f0-9]{40}$/i.test(data.photoHash)))||
+        (data.photoLicenseUrl!==undefined&&!safeUrl(data.photoLicenseUrl,['creativecommons.org'])))return false;
+    } else if(['photoAlt','photoCaption','photoHash','photoLicenseUrl'].some(key=>data[key]!==undefined))return false;
   }
   return true;
 }

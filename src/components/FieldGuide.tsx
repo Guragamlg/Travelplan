@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { ArrowUpRight, BookOpen, CarFront, Clock3, Gift, Heart, ShoppingBag, ShieldCheck, UtensilsCrossed } from 'lucide-react';
 import { Label, Photo } from './ui';
 import { photoCredits } from '@/lib/photo-credits';
+import {placePhotos} from '@/data/placePhotos';
+import {PhotoAttribution} from './PlacePhoto';
 import { DocumentsGuide, EmergencyGuide } from './TravelEssentials';
 const ruleItems = [
   {title:'The right seat for little travellers',text:'Use a properly fitted child restraint approved to AS/NZS 1754 and suited to age and size. Reserve it with the rental; rules and exemptions vary by vehicle.',link:'https://www.nsw.gov.au/driving-boating-and-transport/roads-safety-and-rules/safe-driving/child-seats',icon:ShieldCheck},
@@ -31,7 +33,8 @@ export function FieldGuide({onBudget}:{onBudget:()=>void}) {
     {tab==='food'&&<section className="guide-content"><div className="section-heading"><div><Label>THE SAVVY WAY TO EXPLORE</Label><h2>Good food, <em>better stories.</em></h2><p>From supermarket snacks to a spontaneous dinner deal.</p></div><button className="all-link" onClick={onBudget}>OPEN THE BUDGET <ArrowUpRight size={15}/></button></div><div className="rules-grid"><article><div className="rule-icon"><UtensilsCrossed size={19}/><span>01</span></div><h3>Keep an eye on specials</h3><p>Look for Wednesday supermarket specials, late-afternoon food court markdowns and local produce.</p></article><article><div className="rule-icon"><ShoppingBag size={19}/><span>02</span></div><h3>Make dining go further</h3><p>Check EatClub or First Table for participating venues and terms. Discounts are not guaranteed.</p></article><article><div className="rule-icon"><CarFront size={19}/><span>03</span></div><h3>Fill up for less</h3><p>Compare current fuel prices in Petrol Spy before the longer drives. Keep plenty of fuel in remote stretches.</p></article><article><div className="rule-icon"><Heart size={19}/><span>04</span></div><h3>Christmas dining</h3><p>Many venues close on 25 December. If dining out around Brisbane or the Gold Coast, call individual restaurants and book ahead.</p></article></div></section>}
     {tab==='documents'&&<DocumentsGuide/>}
     {tab==='emergency'&&<EmergencyGuide/>}
-    <details className="photo-credits"><summary>Photo credits &amp; sources</summary><p>Bundled photographs are used under the Unsplash License. Some are regional or illustrative rather than the named stop or product.</p><ul>{photoCredits.map(photo=><li key={photo.url}><a href={photo.url} target="_blank" rel="noreferrer">{photo.label} <ArrowUpRight size={12}/></a></li>)}</ul></details>
+    <details className="photo-credits"><summary>Photo credits &amp; sources</summary><p>Chapter and guide photographs are used under the Unsplash License. Stop photographs are separately credited below. Some views are explicitly illustrative rather than the named stop or product.</p><ul>{photoCredits.map(photo=><li key={photo.url}><a href={photo.url} target="_blank" rel="noreferrer">{photo.label} <ArrowUpRight size={12}/></a></li>)}</ul></details>
+    <details className="photo-credits"><summary>Stop photo credits &amp; licences</summary><p>Wikimedia Commons photographs are resized; thumbnails may be cropped. Representative images are labelled and do not depict the family’s actual home, accommodation or events.</p><ul>{Object.entries(placePhotos).map(([id,photo])=><li key={id}><strong>{photo.stopName}:</strong> {photo.caption} — <PhotoAttribution photo={photo}/></li>)}</ul></details>
     <p className="source-note">Trip details checked against operator and official sources where available. Reconfirm opening hours, fares and bookings shortly before travel.</p>
   </div>;
 }

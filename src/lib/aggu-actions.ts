@@ -38,7 +38,9 @@ function stopPlan(stop:TripStop,change:StopChange):ActionPlan {
 export function prepareAgguAction(call:AgguToolCall,events:TripEvent[]):ActionPlan{
   if(call.name==='search_nearby_for_dad')throw new Error('Search is not an itinerary change.');
   if(call.name==='add_itinerary_stop'){
-    const a=call.args;const data:TripEvent['data']={day:a.dayNumber,name:a.title,note:a.notes||'Family-added stop.',free:false,category:a.category||'sight'};
+    // An omitted `free` is already interpreted as false. Leaving it out keeps a
+    // fully detailed stop plus its reviewed photo and licence within the 15-field sync cap.
+    const a=call.args;const data:TripEvent['data']={day:a.dayNumber,name:a.title,note:a.notes||'Family-added stop.',category:a.category||'sight'};
     if(a.time)data.time=a.time;if(a.address)data.address=a.address;if(a.coordinates){data.lat=a.coordinates.lat;data.lon=a.coordinates.lon;}if(a.estimatedCostAud!==undefined)data.estimatedCostAud=a.estimatedCostAud;
     const rows:Row[]=[{label:'Day',after:`Day ${a.dayNumber}`},{label:'Stop',after:a.title},{label:'Category',after:a.category||'sight'}];
     if(a.time)rows.push({label:'Time',after:a.time});if(a.notes)rows.push({label:'Note',after:a.notes});if(a.address)rows.push({label:'Address',after:a.address});

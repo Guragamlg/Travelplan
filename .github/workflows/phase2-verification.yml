@@ -1,0 +1,39 @@
+name: Temporary public verification
+on:
+  push:
+    branches: ['arena/8cc50d84-travelplan']
+    paths: ['.github/workflows/phase2-verification.yml']
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Check public Commons metadata and read-only production assistant
+        run: |
+          mkdir -p .photo-work/options
+          set +e
+          node scripts/verify-place-photo-metadata.mjs > .photo-work/options/log.txt 2>&1
+          audit_status=$?
+          echo "Audit exit: $audit_status" >> .photo-work/options/log.txt
+          curl --max-time 20 -sSI -H 'Origin: https://the-long-way-family-trip.vercel.app' 'https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7f/Departure_hall_of_Brisbane_International_Terminal%2C_Queensland_04.jpg/960px-Departure_hall_of_Brisbane_International_Terminal%2C_Queensland_04.jpg' | grep -iE '^(HTTP/|access-control-allow-origin:|content-type:)' > .photo-work/options/cors-check.txt
+          browser="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+          if [ -z "$browser" ]; then npm install --no-save --no-package-lock @sparticuz/chromium@138.0.2 > .photo-work/options/browser-install.txt 2>&1; fi
+          TRIP_VERIFY_LIVE=1 CHROMIUM_PATH="$browser" node tests/production-aggu-browser.mjs > .photo-work/options/production-aggu.txt 2>&1
+          smoke_status=$?
+          echo "Assistant smoke exit: $smoke_status" >> .photo-work/options/production-aggu.txt
+          set -e
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -f .photo-work/options/log.txt .photo-work/options/license-review.json .photo-work/options/cors-check.txt .photo-work/options/production-aggu.txt
+          if ! git diff --cached --quiet; then
+            git commit -m 'Record public photo and production smoke checks'
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+          test "$audit_status" -eq 0 && test "$smoke_status" -eq 0

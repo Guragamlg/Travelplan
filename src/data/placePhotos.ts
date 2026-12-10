@@ -1,6 +1,6 @@
 // Generated from reviewed Wikimedia Commons files by scripts/download-place-photos.mjs.
 // Resized JPEGs are bundled for offline use; see each linked source/licence.
-export type PlacePhotoInfo = { stopName:string; url:string; localUrl:string; source:string; credit:string; license:string; licenseUrl:string; caption:string; alt:string; illustrative:boolean; sha1:string; localSha256:string; verifiedAt:string };
+export type PlacePhotoInfo = { stopName:string; url:string; localUrl:string; source:string; credit:string; license:string; licenseUrl:string; caption:string; alt:string; illustrative:boolean; focus?:string; sha1:string; localSha256:string };
 export const placePhotos: Record<string,PlacePhotoInfo> = {
   "base-1-0": {
     "stopName": "Brisbane Airport (BNE)",
@@ -14,8 +14,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Brisbane Airport international terminal",
     "illustrative": false,
     "sha1": "ba49c70d43442ceaa043984427b160db6e1b3df9",
-    "localSha256": "2aa4e53b53a7e41b0693e1a7f9efc93e0ecc8a9a8300c078ddf740afe523a42c",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "2aa4e53b53a7e41b0693e1a7f9efc93e0ecc8a9a8300c078ddf740afe523a42c"
   },
   "base-1-1": {
     "stopName": "Deebing Heights",
@@ -29,8 +28,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · Deebing Heights, not the family home",
     "illustrative": true,
     "sha1": "af28bc78e8a8215080b0eea6e6cf42c4a9051f26",
-    "localSha256": "d9c5a98734be1a7ce8586533ef7938524263f307027ac62de11480ab4741ab59",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "d9c5a98734be1a7ce8586533ef7938524263f307027ac62de11480ab4741ab59"
   },
   "base-1-2": {
     "stopName": "Yamanto Central",
@@ -44,8 +42,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · Coles in Corinda, not Yamanto Central",
     "illustrative": true,
     "sha1": "3561bd65194980dadc73efabed2e7384f58cade3",
-    "localSha256": "27409c2c65e22fd99c269e417422b78a23eb2b442e3a5eac91c8266c73ef8909",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "27409c2c65e22fd99c269e417422b78a23eb2b442e3a5eac91c8266c73ef8909"
   },
   "base-2-0": {
     "stopName": "Family home",
@@ -59,8 +56,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · Brisbane Botanic Gardens, not the family home",
     "illustrative": true,
     "sha1": "1e1498325b6a332bf745234c27139144fda194c2",
-    "localSha256": "8f7c3f1fe77daf481c7d9f8f4940b8547000cb33af004256e985e837057eb9e6",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "8f7c3f1fe77daf481c7d9f8f4940b8547000cb33af004256e985e837057eb9e6"
   },
   "base-2-1": {
     "stopName": "Meeting relatives",
@@ -74,8 +70,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · a family meal, not our relatives",
     "illustrative": true,
     "sha1": "e39231a5f55b86bae1ec98126e4af68ee670c1b0",
-    "localSha256": "a2429ff716388ce30b8e0bd18aed159c9dfe4432a2b15f76049dd9d585930263",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "a2429ff716388ce30b8e0bd18aed159c9dfe4432a2b15f76049dd9d585930263"
   },
   "base-3-0": {
     "stopName": "Hertz Ipswich Downtown",
@@ -89,8 +84,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · RAV4 Hybrid, not our rental car or branch",
     "illustrative": true,
     "sha1": "e90ed4e8c59c5ae0a24b7c988090b5c2f1f81734",
-    "localSha256": "09a3c45b30aba470ee9aca354e721605a2783fd9ca209dfd32f5995c73feb7fb",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "09a3c45b30aba470ee9aca354e721605a2783fd9ca209dfd32f5995c73feb7fb"
   },
   "base-3-3": {
     "stopName": "Lone Pine Koala Sanctuary",
@@ -104,8 +98,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Koala at Lone Pine Koala Sanctuary, Brisbane",
     "illustrative": false,
     "sha1": "ba375f8cbc03dad0768d554a14a42f2253a55449",
-    "localSha256": "2d2e926f67309cd1210335276efcc1ad7404001e2e5d88dfe84c395301dc1e72",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "2d2e926f67309cd1210335276efcc1ad7404001e2e5d88dfe84c395301dc1e72"
   },
   "base-3-4": {
     "stopName": "Mt Coot-tha Summit Lookout",
@@ -119,8 +112,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Brisbane from Mount Coot-tha Lookout",
     "illustrative": false,
     "sha1": "2809d6273e20903055051cec41922cbde84031eb",
-    "localSha256": "6aa85885b164bae399a0f32d1f14d7151d276a8a2110ee7843a1590acf507880",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "6aa85885b164bae399a0f32d1f14d7151d276a8a2110ee7843a1590acf507880"
   },
   "base-3-5": {
     "stopName": "South Bank & Streets Beach",
@@ -134,8 +126,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Streets Beach, South Bank",
     "illustrative": false,
     "sha1": "7704fd77234d503975754bff4436c92d0e5a746d",
-    "localSha256": "a473e9f98ce494bbba107aa88228cabae2469b2992e65a7dcf350b29e53ac520",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "a473e9f98ce494bbba107aa88228cabae2469b2992e65a7dcf350b29e53ac520"
   },
   "base-4-0": {
     "stopName": "Springfield Central Park ’n’ Ride",
@@ -149,8 +140,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Springfield Central railway station",
     "illustrative": false,
     "sha1": "98cce9f204caae004fba9dc8cec0bff8625602d6",
-    "localSha256": "d9636f3570d8cd54976105df2f084350405bd207717a6292b0e1e5fed93c7445",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "d9636f3570d8cd54976105df2f084350405bd207717a6292b0e1e5fed93c7445"
   },
   "base-4-4": {
     "stopName": "Queen Street Mall & cultural precinct",
@@ -164,8 +154,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Queen Street Mall, Brisbane",
     "illustrative": false,
     "sha1": "21ae06d5adb576b5ea08735165308dc19293179d",
-    "localSha256": "21565938849026bf23a84f370a9c4f4e32771a60bc6c0ba3ceb8c3ba19d29db0",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "21565938849026bf23a84f370a9c4f4e32771a60bc6c0ba3ceb8c3ba19d29db0"
   },
   "base-4-3": {
     "stopName": "QAGOMA",
@@ -179,8 +168,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Queensland Gallery of Modern Art",
     "illustrative": false,
     "sha1": "9db61fbe40213b5520a35bdd7e6b4aba49217ec6",
-    "localSha256": "9e7b644c6a282c153b5da50ae7902524ade405fb4d2ef5be38d995d5d629a725",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "9e7b644c6a282c153b5da50ae7902524ade405fb4d2ef5be38d995d5d629a725"
   },
   "base-4-6": {
     "stopName": "Roma Street Parkland & The Enchanted Garden",
@@ -194,8 +182,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Roma Street Parkland, Brisbane",
     "illustrative": false,
     "sha1": "8782c8fb5e612d459f70f720cab84515be1cef48",
-    "localSha256": "c584023f5f96599ab63c88e2a1ae1f08cb6819971b6ceddc1975aaf65153ea05",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "c584023f5f96599ab63c88e2a1ae1f08cb6819971b6ceddc1975aaf65153ea05"
   },
   "base-5-0": {
     "stopName": "Redcliffe & Shorncliffe",
@@ -209,8 +196,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Shorncliffe Pier, Brisbane",
     "illustrative": false,
     "sha1": "bed32dddb9a7b94d5afab8b7b922ff1574207e61",
-    "localSha256": "f099bf073458bbb75961faba310ca268bd9efca6a19162afb0605722716b79f5",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "f099bf073458bbb75961faba310ca268bd9efca6a19162afb0605722716b79f5"
   },
   "plan2-05-ipswich": {
     "stopName": "Ipswich Nature Centre & Springfield",
@@ -224,8 +210,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Bilby at Ipswich Nature Centre",
     "illustrative": false,
     "sha1": "cf8578479cfd2b989d3fb71c034fc0b29f0c4346",
-    "localSha256": "39a984f54c3840d22cca3f791634757fff7abc02d624dedb17eb2b1c1f478507",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "39a984f54c3840d22cca3f791634757fff7abc02d624dedb17eb2b1c1f478507"
   },
   "plan2-05-groceries": {
     "stopName": "Groceries, packing & full tank",
@@ -239,8 +224,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · a grocery produce section",
     "illustrative": true,
     "sha1": "1dcac96e99259415800f08c694139de244bd9f85",
-    "localSha256": "52b0f837dce47aff95840f1a8deca8a9a64ec01961da5b7ee2faca761246f136",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "52b0f837dce47aff95840f1a8deca8a9a64ec01961da5b7ee2faca761246f136"
   },
   "plan2-06-departure": {
     "stopName": "5 am convoy departure",
@@ -254,8 +238,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · Brisbane’s Captain Cook Bridge, not our convoy",
     "illustrative": true,
     "sha1": "44ff698cd4d9ba65152e0d6a2cdf5a74809a44cd",
-    "localSha256": "5b6fb9a5d76a76180b0b822da99903b8040e5b5ede75b509e40652e6a6131552",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "5b6fb9a5d76a76180b0b822da99903b8040e5b5ede75b509e40652e6a6131552"
   },
   "plan2-06-ballina": {
     "stopName": "Ballina / Woodburn · break 1",
@@ -269,8 +252,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Ballina waterfront, NSW",
     "illustrative": false,
     "sha1": "06407f1e760abc796b3b640cb333f3e4ed989407",
-    "localSha256": "b9b5d3630105690f804d790f1dcec1faeb88e6a05f346052a8e5dfe3c5ed2375",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "b9b5d3630105690f804d790f1dcec1faeb88e6a05f346052a8e5dfe3c5ed2375"
   },
   "plan2-06-coffs": {
     "stopName": "Coffs Harbour · break 2",
@@ -284,8 +266,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "The Big Banana’s 50th anniversary, Coffs Harbour",
     "illustrative": false,
     "sha1": "9f374b1e3af890b40e22341ddaf6b53d0f8d94f4",
-    "localSha256": "2c25d099b1cd1fbe978e6baef83754daaeb126eb093d6b984730eef7d074315b",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "2c25d099b1cd1fbe978e6baef83754daaeb126eb093d6b984730eef7d074315b"
   },
   "plan2-06-heatherbrae": {
     "stopName": "Heatherbrae / Nabiac · break 3",
@@ -299,8 +280,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Nabiac, NSW",
     "illustrative": false,
     "sha1": "d78cf287038f93eb6fbd99223dfb64ad5ae7fb8f",
-    "localSha256": "d6a4b5afc0caca365004097def782cd583ffaf16084104683d7c1d6479eaf093",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "d6a4b5afc0caca365004097def782cd583ffaf16084104683d7c1d6479eaf093"
   },
   "plan2-06-sydney": {
     "stopName": "Sydney Airbnb · night 1 of 3",
@@ -314,8 +294,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · Millers Point terraces, not our accommodation",
     "illustrative": true,
     "sha1": "1bb29f929b77e0ef504fd81890784f20d91485f3",
-    "localSha256": "b955529cf2a715b4a206443d7151c499d7d4be962d7dbf352863301887407dd0",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "b955529cf2a715b4a206443d7151c499d7d4be962d7dbf352863301887407dd0"
   },
   "plan2-07-quay": {
     "stopName": "Circular Quay & Sydney Opera House",
@@ -329,8 +308,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Sydney Opera House from Circular Quay",
     "illustrative": false,
     "sha1": "3c6005d7edb494a2f177a03d5313a4962dc8a265",
-    "localSha256": "8d58767251546929930c676a4f4ede01a2cfe67efb9225339292a5fa33704518",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "8d58767251546929930c676a4f4ede01a2cfe67efb9225339292a5fa33704518"
   },
   "plan2-07-bridge": {
     "stopName": "Harbour Bridge & The Rocks",
@@ -344,8 +322,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Sydney Harbour Bridge from The Rocks",
     "illustrative": false,
     "sha1": "f7508affa96a167635a3c93d36a1ea18d1ebc9d7",
-    "localSha256": "9e5e9eae43d90a7bfd23e3bd04bb49d68699847ad6cf26f7a0a084aa7e27e100",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "9e5e9eae43d90a7bfd23e3bd04bb49d68699847ad6cf26f7a0a084aa7e27e100"
   },
   "plan2-07-manly": {
     "stopName": "Manly ferry",
@@ -359,8 +336,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Manly ferry at Manly Wharf, 1982",
     "illustrative": false,
     "sha1": "e71daf9a6b6be12ed8d52364cdc5b27b4d1f9564",
-    "localSha256": "97f6bcf0c2010c007d73ed57078575295dd65ea4bd96a761bda6fe7abbec50db",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "97f6bcf0c2010c007d73ed57078575295dd65ea4bd96a761bda6fe7abbec50db"
   },
   "plan2-07-taronga": {
     "stopName": "Taronga Zoo · alternative",
@@ -374,8 +350,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Giraffes at Taronga Zoo, Sydney",
     "illustrative": false,
     "sha1": "9db4b16bb3df39ba1323f64032ea5007a0ea3256",
-    "localSha256": "5fab253c0a762eaa9ef325d549da50bfea16253f8f7db8712a30d0b10973f8ec",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "5fab253c0a762eaa9ef325d549da50bfea16253f8f7db8712a30d0b10973f8ec"
   },
   "plan2-07-darling": {
     "stopName": "Darling Harbour",
@@ -389,8 +364,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Darling Harbour, Sydney",
     "illustrative": false,
     "sha1": "490655e9e2e7f7f4e1ceeaacf2102dcccbeb328e",
-    "localSha256": "34f164d2bb4c535bbec09fdbe37457314669a4345906ebd50db54d38a3099673",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "34f164d2bb4c535bbec09fdbe37457314669a4345906ebd50db54d38a3099673"
   },
   "plan2-07-airbnb": {
     "stopName": "Sydney Airbnb · night 2 of 3",
@@ -404,8 +378,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · Surry Hills terraces, not our accommodation",
     "illustrative": true,
     "sha1": "1ea233c2737c6f4f21358fff0423afa5c3893c3f",
-    "localSha256": "fab1ed3aec5a046e3b0ac66ffde1f0630b7d90e122ebaafd090b98186a1a44e5",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "fab1ed3aec5a046e3b0ac66ffde1f0630b7d90e122ebaafd090b98186a1a44e5"
   },
   "plan2-08-mountains": {
     "stopName": "Blue Mountains · Scenic World & Three Sisters",
@@ -419,8 +392,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "The Three Sisters, Blue Mountains",
     "illustrative": false,
     "sha1": "538fc1d180153a73448d3cd6692fdabe0812ac49",
-    "localSha256": "3314cb35ccfde2158aeadf344189c8cc64f37f375f37f0eeaff110ae785f5f08",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "3314cb35ccfde2158aeadf344189c8cc64f37f375f37f0eeaff110ae785f5f08"
   },
   "plan2-08-bondi": {
     "stopName": "Bondi Beach",
@@ -434,8 +406,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Bondi Beach, Sydney",
     "illustrative": false,
     "sha1": "1d6a03107fd661d61f218ef41d02c71e672c0134",
-    "localSha256": "f398dd1fdc0a02325606b0b5e7b2fae171ba62192afcc3960bdbe84d1ca83152",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "f398dd1fdc0a02325606b0b5e7b2fae171ba62192afcc3960bdbe84d1ca83152"
   },
   "plan2-08-merlin": {
     "stopName": "Sydney 4-Attraction Merlin Pass",
@@ -449,8 +420,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · SEA LIFE Sydney Aquarium; check pass inclusions",
     "illustrative": true,
     "sha1": "f1acd46bbf400b27cba33f4c9254c5e702238fe3",
-    "localSha256": "97aaedcbefb5c4b517867b90db8e06e87527caaeee80b3e836ad0aa82c7c5223",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "97aaedcbefb5c4b517867b90db8e06e87527caaeee80b3e836ad0aa82c7c5223"
   },
   "plan2-08-luna": {
     "stopName": "Luna Park Sydney",
@@ -464,8 +434,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Luna Park Sydney entrance",
     "illustrative": false,
     "sha1": "480079cd8fcb384edc3393d20d38ddc5fdb1eb63",
-    "localSha256": "592f03302785097cba214317abfcffbedc7d922d3eb7444e49cfe839e4a63b39",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "592f03302785097cba214317abfcffbedc7d922d3eb7444e49cfe839e4a63b39"
   },
   "plan2-08-chair": {
     "stopName": "Mrs Macquarie’s Chair",
@@ -479,8 +448,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Mrs Macquarie’s Chair, Sydney",
     "illustrative": false,
     "sha1": "2a203dc8fc9b98a1f402ece7f98e4a4a36a7220d",
-    "localSha256": "a43766ea0a896b54f2ad6f8c9bcb0f804e19985babb8979e78d9cb23aa11a96b",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "a43766ea0a896b54f2ad6f8c9bcb0f804e19985babb8979e78d9cb23aa11a96b"
   },
   "plan2-08-airbnb": {
     "stopName": "Sydney Airbnb · night 3 of 3",
@@ -494,8 +462,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · Paddington terraces, not our accommodation",
     "illustrative": true,
     "sha1": "fbd7265c0a6fd6c15fbe0acbd150a2e63612d772",
-    "localSha256": "4e5a4659957472dee1b6a18b036b5b9964d08f821c3b1ce9d98ab6d59e086534",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "4e5a4659957472dee1b6a18b036b5b9964d08f821c3b1ce9d98ab6d59e086534"
   },
   "plan2-09-checkout": {
     "stopName": "Sydney Airbnb checkout",
@@ -509,8 +476,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · Darlinghurst terrace, not our accommodation",
     "illustrative": true,
     "sha1": "8c83810561b06cec2f8b5fb5358d7073659040ea",
-    "localSha256": "7dec62ba5b5eccd29c775ad22ff283fb7aa80559ef51bdef3bb6e839e7758a74",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "7dec62ba5b5eccd29c775ad22ff283fb7aa80559ef51bdef3bb6e839e7758a74"
   },
   "plan2-09-dunes": {
     "stopName": "Port Stephens · Birubi / Stockton dunes",
@@ -524,8 +490,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Stockton Sand Dunes, Port Stephens",
     "illustrative": false,
     "sha1": "e695d9c341cf665ecdfcd52bcc2f95fabde22cd2",
-    "localSha256": "ae779aa72aecbc6c4bd1fefb15303c009513502a96387160c8afa5b366dc23de",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "ae779aa72aecbc6c4bd1fefb15303c009513502a96387160c8afa5b366dc23de"
   },
   "plan2-09-koala": {
     "stopName": "Port Macquarie Koala Hospital · alternative",
@@ -538,9 +503,9 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "caption": "Illustrative · koala at Billabong Zoo, not the Koala Hospital",
     "alt": "Illustrative · koala at Billabong Zoo, not the Koala Hospital",
     "illustrative": true,
+    "focus": "50% 0%",
     "sha1": "c5b954de3ccd88b59618bb308f6dfa1bb073f482",
-    "localSha256": "85061811cfdb6f60d8fe6d053df87f4c70c3126470162727be8dc7a1a732c448",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "85061811cfdb6f60d8fe6d053df87f4c70c3126470162727be8dc7a1a732c448"
   },
   "plan2-09-coffs": {
     "stopName": "Coffs Jetty / Forest Sky Pier",
@@ -554,8 +519,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Coffs Harbour Jetty",
     "illustrative": false,
     "sha1": "378a0ad3e7bf0a4c350f84af0a03cb82269d5757",
-    "localSha256": "cabdff87c766722620d1add6a3e0bd0ed8ec15cec98011d5b386af93c9522c3e",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "cabdff87c766722620d1add6a3e0bd0ed8ec15cec98011d5b386af93c9522c3e"
   },
   "plan2-09-byron": {
     "stopName": "Cape Byron Lighthouse",
@@ -569,8 +533,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Cape Byron Lighthouse, NSW",
     "illustrative": false,
     "sha1": "e0a53238e5254a91a4af1485a1afe7dfd3d20c52",
-    "localSha256": "6dc0a18a30f835d4102c32db91cf3193917ad2fb4cc29d7f883509923afc0ec7",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "6dc0a18a30f835d4102c32db91cf3193917ad2fb4cc29d7f883509923afc0ec7"
   },
   "plan2-09-home": {
     "stopName": "Deebing Heights",
@@ -584,8 +547,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · Bellbird Park, Ipswich; not the family home",
     "illustrative": true,
     "sha1": "dd47d1a843e50fe0b7f057ddcb60560c242faeeb",
-    "localSha256": "5b01f76e2be936b79f5a87b38c21b2c8b4ca093eb25aee3b6ef1c51fe65bd51c",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "5b01f76e2be936b79f5a87b38c21b2c8b4ca093eb25aee3b6ef1c51fe65bd51c"
   },
   "plan2-10-rest": {
     "stopName": "Family home",
@@ -599,8 +561,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · Queensland house, not the family home",
     "illustrative": true,
     "sha1": "13018a220f22bc0251512ca69811017dd1351fce",
-    "localSha256": "b8198a1b00785552edb82aabf365a7e1bd6cb5dbb072e908dc33e66130a695cf",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "b8198a1b00785552edb82aabf365a7e1bd6cb5dbb072e908dc33e66130a695cf"
   },
   "plan2-10-orion": {
     "stopName": "Orion Lagoon",
@@ -614,8 +575,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Orion Lagoon, Springfield",
     "illustrative": false,
     "sha1": "c266029efa9808ba2c8d1def64bae784db185b6f",
-    "localSha256": "92597b7e257a02dcee2fe6d639e642a3bd09c406810fcc13a179719f72cc285c",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "92597b7e257a02dcee2fe6d639e642a3bd09c406810fcc13a179719f72cc285c"
   },
   "plan2-10-groceries": {
     "stopName": "Groceries",
@@ -629,8 +589,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · grocery produce, not a particular shop",
     "illustrative": true,
     "sha1": "fe730288e625b52ae1bb1773bb2f767a6a136280",
-    "localSha256": "410159ffc9ebf33aacb879a8e5c8928947f30177fa5e2281f08b1a2d7550c76e",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "410159ffc9ebf33aacb879a8e5c8928947f30177fa5e2281f08b1a2d7550c76e"
   },
   "plan2-11-movieworld": {
     "stopName": "Movie World",
@@ -644,23 +603,21 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Warner Bros. Movie World, Gold Coast",
     "illustrative": false,
     "sha1": "68d00edda9b3e6dbbd9887a2a136838173532331",
-    "localSha256": "76087b8f5e4a8c36c097cf743b149dfae299dc610f15b92f20c705b551504df8",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "76087b8f5e4a8c36c097cf743b149dfae299dc610f15b92f20c705b551504df8"
   },
   "plan2-11-seaworld": {
     "stopName": "Sea World · alternative",
     "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fd/Sea_World_%28Australia%29_01.jpg/960px-Sea_World_%28Australia%29_01.jpg",
     "localUrl": "/places/plan2-11-seaworld.jpg",
     "source": "https://commons.wikimedia.org/wiki/File:Sea_World_(Australia)_01.jpg",
-    "credit": "Telluride",
+    "credit": "TELLURIDE 749",
     "license": "CC BY-SA 3.0",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
     "caption": "Sea World, Gold Coast",
     "alt": "Sea World, Gold Coast",
     "illustrative": false,
     "sha1": "fde619a459e4669dcf104c645b23b2b93ea13a58",
-    "localSha256": "a364fa6c7485b93431c7c76342d6ab33d936d9c6ea731e410bde987ab763ace3",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "a364fa6c7485b93431c7c76342d6ab33d936d9c6ea731e410bde987ab763ace3"
   },
   "plan2-11-surfers": {
     "stopName": "Surfers Paradise",
@@ -674,8 +631,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Surfers Paradise Beach, Gold Coast",
     "illustrative": false,
     "sha1": "1f498c57ba990d95480cd4eec7aed42d3fb08bc7",
-    "localSha256": "1642be841c126cd190da8fb817067929102ee2ce213fc48ca4f5ea73636bccff",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "1642be841c126cd190da8fb817067929102ee2ce213fc48ca4f5ea73636bccff"
   },
   "plan2-12-beach": {
     "stopName": "Burleigh Heads",
@@ -689,8 +645,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Burleigh Heads Beach, Gold Coast",
     "illustrative": false,
     "sha1": "7181fdfc2ebd9582478c9a082cfc487d77a93d4a",
-    "localSha256": "b95c6e6a9e6a9436d1319255b08c1e4a10ca92f8c16a983b65f685bc29da6af7",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "b95c6e6a9e6a9436d1319255b08c1e4a10ca92f8c16a983b65f685bc29da6af7"
   },
   "plan2-12-kirra": {
     "stopName": "Kirra Beach · alternative",
@@ -704,8 +659,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Kirra Beach, Gold Coast",
     "illustrative": false,
     "sha1": "a7870dd99125c13c09bb3f479ebde347c7284f2f",
-    "localSha256": "2a722af296bd69b401d222c0642289336c1d1fe6a3da1b71981b2ecabbd25b5b",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "2a722af296bd69b401d222c0642289336c1d1fe6a3da1b71981b2ecabbd25b5b"
   },
   "plan2-12-southbank": {
     "stopName": "South Bank · alternative",
@@ -719,8 +673,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "South Bank Parklands, Brisbane",
     "illustrative": false,
     "sha1": "a6b4608c9f267d7eb05a8d69686f76d996d48fcf",
-    "localSha256": "bdf518983ab850832197e0f0ab72c239353df50977c678ce175d4b3d8bf28e4e",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "bdf518983ab850832197e0f0ab72c239353df50977c678ce175d4b3d8bf28e4e"
   },
   "plan2-12-feast": {
     "stopName": "Family Christmas feast",
@@ -734,8 +687,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · a Christmas meal, not our family feast",
     "illustrative": true,
     "sha1": "13897d546d5b03e11d57c0c139ff2f476425066e",
-    "localSha256": "1dd1dd8788241878dea129ee0937feb41f37fcdfc2fddab88861d1cadd834f73",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "1dd1dd8788241878dea129ee0937feb41f37fcdfc2fddab88861d1cadd834f73"
   },
   "plan2-13-shopping": {
     "stopName": "Pacific Fair",
@@ -749,8 +701,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Pacific Fair, Gold Coast",
     "illustrative": false,
     "sha1": "98088f26a650cb07ea2e4a957aa8cdf448ea2f00",
-    "localSha256": "123cd42116e1270efa361bae28cfcebaf3371ec6838cef3f0ec6e2b77a9303f4",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "123cd42116e1270efa361bae28cfcebaf3371ec6838cef3f0ec6e2b77a9303f4"
   },
   "plan2-13-harbourtown": {
     "stopName": "Harbour Town · alternative",
@@ -764,8 +715,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Harbour Town, Gold Coast",
     "illustrative": false,
     "sha1": "a98d9db4611f9ebc97af55256508d915c64b2e21",
-    "localSha256": "6707849321bc4a11bb4b10ce343555e07e29e3a9dc05128784fd3a83fb7a86a3",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "6707849321bc4a11bb4b10ce343555e07e29e3a9dc05128784fd3a83fb7a86a3"
   },
   "plan2-13-water": {
     "stopName": "Wet’n’Wild",
@@ -779,8 +729,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Wet’n’Wild entrance, Gold Coast",
     "illustrative": false,
     "sha1": "318eeaaa8e02371424a3d8b4771347d4d3fb2b6b",
-    "localSha256": "981d89b6b4200f3a7b2c4be97be1eae574ac7e33d4ce30dce07b1e88404f234d",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "981d89b6b4200f3a7b2c4be97be1eae574ac7e33d4ce30dce07b1e88404f234d"
   },
   "plan2-13-broadbeach": {
     "stopName": "Broadbeach · alternative",
@@ -794,8 +743,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Broadbeach, Gold Coast",
     "illustrative": false,
     "sha1": "db72c6ccef748b7caffab82d1c4e354fe1443adb",
-    "localSha256": "0250ff037c20d5eb87e353589b7533b68725e88956f30d3d7a3416b8db5a6948",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "0250ff037c20d5eb87e353589b7533b68725e88956f30d3d7a3416b8db5a6948"
   },
   "plan2-14-dreamworld": {
     "stopName": "Dreamworld & WhiteWater World",
@@ -809,8 +757,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Dreamworld entrance, Gold Coast, 2024",
     "illustrative": false,
     "sha1": "f1890bccccc65803b7989c1bffab36456cd4ba29",
-    "localSha256": "2fff1196b5c0977f863b039544cba0a97829e7419acaf9977a6ab85c18af5a24",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "2fff1196b5c0977f863b039544cba0a97829e7419acaf9977a6ab85c18af5a24"
   },
   "plan2-14-skypoint": {
     "stopName": "SkyPoint Observation Deck",
@@ -824,8 +771,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Looking north from SkyPoint, Gold Coast",
     "illustrative": false,
     "sha1": "1c32c7a0e26af1242e9b926f5f4e0df45222979f",
-    "localSha256": "42717218ae513d2cd834d8707f9eb19928eb005ff30194a5aafd47233c751dc8",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "42717218ae513d2cd834d8707f9eb19928eb005ff30194a5aafd47233c751dc8"
   },
   "plan2-14-pass": {
     "stopName": "Multipark pass comparison",
@@ -839,8 +785,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · Dreamworld in 2024; check pass inclusions",
     "illustrative": true,
     "sha1": "bd23bc22b709c4ae3bbe69838685585f37c5d86a",
-    "localSha256": "e2e28737c0f0e6028c725b39d5442a3d475f667b32ddd367590713dd5f1913f7",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "e2e28737c0f0e6028c725b39d5442a3d475f667b32ddd367590713dd5f1913f7"
   },
   "plan2-15-moreton": {
     "stopName": "Tangalooma / Moreton Island",
@@ -854,8 +799,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Tangalooma, Moreton Island",
     "illustrative": false,
     "sha1": "a82bd5776b46b588031e117266f097cc6adbc13f",
-    "localSha256": "a4bbd815c31eb1004e4d0fed97e4464fa1b2b0379b4e37f9bc8b7a11e2c56064",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "a4bbd815c31eb1004e4d0fed97e4464fa1b2b0379b4e37f9bc8b7a11e2c56064"
   },
   "plan2-15-straddie": {
     "stopName": "North Stradbroke Island · SeaLink & island bus",
@@ -869,8 +813,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Cylinder Beach, North Stradbroke Island",
     "illustrative": false,
     "sha1": "cefa2eadd0fb1dbeb31a95c9e691eba00b60183e",
-    "localSha256": "5c0a832f21b19be80dba186d9b4caa7dcfdb11751ac05d3f369143f3061b5fc9",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "5c0a832f21b19be80dba186d9b4caa7dcfdb11751ac05d3f369143f3061b5fc9"
   },
   "plan2-16-zoo": {
     "stopName": "Australia Zoo",
@@ -884,8 +827,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Wildlife at Australia Zoo",
     "illustrative": false,
     "sha1": "ef412452fd484d33b1aec6399fccad84a31b86ba",
-    "localSha256": "b0190b3c3ffb639dd17252aafb20d76078facdf11c239da9f27ed901e0fba3bf",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "b0190b3c3ffb639dd17252aafb20d76078facdf11c239da9f27ed901e0fba3bf"
   },
   "plan2-16-glasshouse": {
     "stopName": "Glass House Mountains",
@@ -899,8 +841,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Glass House Mountains, Queensland",
     "illustrative": false,
     "sha1": "ddc8a0c3aa6f90f0e3811d7c2cb303c9033a5b6e",
-    "localSha256": "fdf4dc343484ab13fdf37e5305598623ff29c096f4d129a5e0dcae7df989502f",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "fdf4dc343484ab13fdf37e5305598623ff29c096f4d129a5e0dcae7df989502f"
   },
   "plan2-16-mooloolaba": {
     "stopName": "Mooloolaba",
@@ -914,8 +855,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Mooloolaba Beach, Sunshine Coast",
     "illustrative": false,
     "sha1": "cc96a11ddae42c4d934e4d39030dee259b4a7bdd",
-    "localSha256": "dfbc6237b82a009aacf8042fd30f3190ab5178e7292cd9308a44cf02af5c7341",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "dfbc6237b82a009aacf8042fd30f3190ab5178e7292cd9308a44cf02af5c7341"
   },
   "plan2-17-currumbin": {
     "stopName": "Currumbin Wildlife Sanctuary",
@@ -929,8 +869,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Currumbin Wildlife Sanctuary entrance",
     "illustrative": false,
     "sha1": "7af0c2f658352433986808d29479c51221d296e7",
-    "localSha256": "4703394a3c6db9aca0de9ca30c7fce69b9f61b713b59159c1672c50e5a17bd70",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "4703394a3c6db9aca0de9ca30c7fce69b9f61b713b59159c1672c50e5a17bd70"
   },
   "plan2-17-burleigh": {
     "stopName": "Burleigh Point",
@@ -944,8 +883,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Burleigh headland and Tallebudgera Creek",
     "illustrative": false,
     "sha1": "ff549a95e3d11292cf0c20e5b929307601f1be28",
-    "localSha256": "fd58379e58c37505c5e889073ad28518eb70e9562ae1516533f1cae816cb115e",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "fd58379e58c37505c5e889073ad28518eb70e9562ae1516533f1cae816cb115e"
   },
   "plan2-17-outback": {
     "stopName": "Australian Outback Spectacular OR multipark pass",
@@ -959,8 +897,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Australian Outback Spectacular, Gold Coast",
     "illustrative": false,
     "sha1": "647ba499623872087ef8d098e4e08eb3ca0dec4c",
-    "localSha256": "6761c0750b937c22a635b7b7a1c95cae18463f44ce77260c2c3ab2d6a4279ee3",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "6761c0750b937c22a635b7b7a1c95cae18463f44ce77260c2c3ab2d6a4279ee3"
   },
   "plan2-18-southbank": {
     "stopName": "South Bank family fireworks & midnight",
@@ -974,8 +911,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · a previous Brisbane fireworks display",
     "illustrative": true,
     "sha1": "1f40356e8adb9871569ffb788ea928f96bdb7915",
-    "localSha256": "56175692a352dee4004042a4c2bcd24bc6a81a86e4ae34f81724da965598a14a",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "56175692a352dee4004042a4c2bcd24bc6a81a86e4ae34f81724da965598a14a"
   },
   "plan2-18-surfers": {
     "stopName": "Surfers Paradise beach · alternative",
@@ -989,8 +925,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Surfers Paradise Beach, Gold Coast",
     "illustrative": false,
     "sha1": "46dfa597dcee32ec07e6d4c8aba1269b9bc541a1",
-    "localSha256": "1aef7c1560a587c93889c1169c06625d3e0d107c0e6bd68a785289f9bc7c892c",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "1aef7c1560a587c93889c1169c06625d3e0d107c0e6bd68a785289f9bc7c892c"
   },
   "plan2-19-tamborine": {
     "stopName": "Tamborine · Gallery Walk, Curtis Falls & Glow Worm Caves",
@@ -1004,8 +939,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Curtis Falls, Tamborine Mountain",
     "illustrative": false,
     "sha1": "bd8aae2fff5b56e8f602b241820fc9a4d23465c9",
-    "localSha256": "87e8daacd9ec5caef2812f57c5f5121eda89bdd2c36ca05874e7f50071524fae",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "87e8daacd9ec5caef2812f57c5f5121eda89bdd2c36ca05874e7f50071524fae"
   },
   "plan2-19-springbrook": {
     "stopName": "Springbrook National Park · alternative",
@@ -1019,8 +953,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Natural Bridge, Springbrook National Park",
     "illustrative": false,
     "sha1": "59f2b295c80dedf6572d17a99e645eeb09917670",
-    "localSha256": "8b026f7738f993a87245c5bcdee263597ba367967107dc19b66e1f9bb42f3994",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "8b026f7738f993a87245c5bcdee263597ba367967107dc19b66e1f9bb42f3994"
   },
   "plan2-20-gifts": {
     "stopName": "Chemist Warehouse / Coles",
@@ -1034,8 +967,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · Chemist Warehouse in Cannington, not this branch",
     "illustrative": true,
     "sha1": "ec1439e9c8c4ec33ca97436b4811c0fa06a012fc",
-    "localSha256": "f1ac9fe5e718891e9119c7a3b4513da1c0cbca49c44de76ee1c6420a93497ea5",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "f1ac9fe5e718891e9119c7a3b4513da1c0cbca49c44de76ee1c6420a93497ea5"
   },
   "plan2-20-dfo": {
     "stopName": "Brisbane DFO",
@@ -1049,8 +981,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "DFO at Skygate, Brisbane",
     "illustrative": false,
     "sha1": "436ebdc9cd169a96093f2e0911c88b17ed18bdee",
-    "localSha256": "6dfff6a769c9b3106c6cf5e200fdfda47cf9f09bb1627fac56fb46da64725827",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "6dfff6a769c9b3106c6cf5e200fdfda47cf9f09bb1627fac56fb46da64725827"
   },
   "plan2-20-revisit": {
     "stopName": "A favourite place",
@@ -1064,8 +995,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · Brisbane River at Graceville",
     "illustrative": true,
     "sha1": "67d3688a43a39c1accc5a0639b5bb6882089c52b",
-    "localSha256": "b6e3def1c31376e70c069d022924be95bbeee4cc85c3c9bd9e2594f11673fc43",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "b6e3def1c31376e70c069d022924be95bbeee4cc85c3c9bd9e2594f11673fc43"
   },
   "base-6-0": {
     "stopName": "Hertz Ipswich Downtown",
@@ -1079,8 +1009,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · RAV4 Hybrid, not our rental car or branch",
     "illustrative": true,
     "sha1": "09145584ff1e26c67032a67b0ae035c064ffc6bf",
-    "localSha256": "c7b304506c642f2e87ece9a5369e1358edb6ee465d1d66a9303fa1ab2b65024b",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "c7b304506c642f2e87ece9a5369e1358edb6ee465d1d66a9303fa1ab2b65024b"
   },
   "plan2-22-rest": {
     "stopName": "Family home · rest & pack",
@@ -1094,8 +1023,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · packing a car, not our family",
     "illustrative": true,
     "sha1": "37422d1c7fb7ad2da6be6bb7f2c0347d82e5ec33",
-    "localSha256": "4600cbb89f1adb14d26a3a49df2ba07d129e65324184fa0c9809c537b968565a",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "4600cbb89f1adb14d26a3a49df2ba07d129e65324184fa0c9809c537b968565a"
   },
   "plan2-22-dinner": {
     "stopName": "Farewell dinner",
@@ -1109,8 +1037,7 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Illustrative · a family dinner, not our farewell meal",
     "illustrative": true,
     "sha1": "1c1379e285105ed971decf85a61067ac8a217dfe",
-    "localSha256": "09a53f2331b969cd28b498fcd4f87b9061c3976314c12d0cc4404cbbab4c8beb",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "09a53f2331b969cd28b498fcd4f87b9061c3976314c12d0cc4404cbbab4c8beb"
   },
   "base-23-0": {
     "stopName": "Brisbane Airport (BNE)",
@@ -1124,7 +1051,6 @@ export const placePhotos: Record<string,PlacePhotoInfo> = {
     "alt": "Brisbane Airport international departures",
     "illustrative": false,
     "sha1": "8807acc348a511f7a82fb2b580d3e040b69f0b26",
-    "localSha256": "1d4e8dec948833c00cc4d2373ac0a4ae71ecddcbed2dd772f94ba57031211663",
-    "verifiedAt": "2026-12-10T06:22:17.643Z"
+    "localSha256": "1d4e8dec948833c00cc4d2373ac0a4ae71ecddcbed2dd772f94ba57031211663"
   }
 };
