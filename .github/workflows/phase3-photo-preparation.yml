@@ -1,0 +1,31 @@
+name: Prepare attributed attraction photos
+on:
+  push:
+    branches: [arena/82856c6f-travelplan]
+    paths:
+      - scripts/attraction-photo-selection.json
+      - scripts/download-attraction-photos.mjs
+      - .github/workflows/phase3-photo-preparation.yml
+permissions:
+  contents: write
+jobs:
+  acquire:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/download-attraction-photos.mjs
+      - name: Commit verified offline assets to this branch
+        run: |
+          git add public/attractions src/data/attractionPhotos.ts
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Add audited attraction photo assets"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
