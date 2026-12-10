@@ -10,6 +10,7 @@ import {allTripStops,visibleExpenses} from '../src/lib/trip-events';
 import {encodeStopChange} from '../src/lib/trip-mutations';
 import {tripMapData} from '../src/lib/trip-map';
 import {days} from '../src/lib/trip';
+import {legacyDaysV2} from '../src/lib/trip-legacy-v2';
 import {placePhoto,usedPhotoKeys} from '../src/lib/place-photos';
 import {photoAlreadyUsed} from '../src/lib/place-photo-client';
 import {safeSharedEvent} from '../src/lib/validate-shared-event';
@@ -25,8 +26,8 @@ const event=(id:string,data:TripEvent['data'],createdAt='2026-12-01T00:00:00.000
 
 test('the catalogue links real baseline identities, attributed images and HTTPS sources without changing the plan',async()=>{
   assert.equal(attractions.length,25);assert.equal(new Set(attractions.map(item=>item.id)).size,attractions.length);
-  assert.equal(days.flatMap(day=>day.places).length,75);
-  const base=new Set(days.flatMap(day=>day.places.map(place=>place.id)));
+  assert.equal(days.flatMap(day=>day.places).length,53);
+  const base=new Set([...days,...legacyDaysV2].flatMap(day=>day.places.map(place=>place.id)));
   for(const item of attractions){
     assert.ok(item.id&&item.name&&item.price.label&&item.price.basis&&item.ages&&item.timing&&item.tip);
     assert.ok(item.suggestedDay>=1&&item.suggestedDay<=23);assert.ok(item.sources.length);
@@ -53,7 +54,7 @@ test('the catalogue links real baseline identities, attributed images and HTTPS 
   const urls=JSON.parse(manifest.slice(manifest.indexOf(' = ')+3).trim().replace(/;$/,''));
   assert.deepEqual(new Set(urls),new Set(Object.values(attractionPhotos).map(photo=>photo.localUrl)));
   const sw=await readFile('public/sw.js','utf8'),pwa=await readFile('src/lib/pwa.ts','utf8');
-  assert.match(sw,/long-way-shell-v15/);assert.match(pwa,/long-way-shell-v15/);
+  assert.match(sw,/long-way-shell-v16/);assert.match(pwa,/long-way-shell-v16/);
   assert.match(sw,/\/attractions\/manifest\.js/);assert.match(sw,/\.\.\.ATTRACTION_PHOTOS/);
 });
 
@@ -123,6 +124,8 @@ test('stable baseline links follow moves and existing or simultaneous family ent
   const move:TripEvent={id:'move-dreamworld',kind:'note',createdAt:'2026-12-01T00:00:01.000Z',data:encodeStopChange(14,{op:'update',id:match[0].id,patch:{day:15}})};
   assert.equal(linkedAttractionStops(dream,allTripStops([move]))[0].day,15);
   assert.equal(attractionByName('Movie World')?.id,'movie-world');
+  assert.equal(linkedAttractionStops(at('big-banana'),baseline).length,0,'the Coffs BP break is not the Big Banana attraction');
+  assert.equal(linkedAttractionStops(at('sea-world'),baseline)[0].day,14);
   assert.equal(attractionByName('Dreamworld & WhiteWater World'),undefined,'ambiguous shared alias must not guess an addition');
   const item=at('cockatoo-island'),a=event('offline-phone-one',attractionEventData(item,7,'One family note.')),
     b=event('offline-phone-two',attractionEventData(item,8,'Another family note.'),'2026-12-01T00:00:01.000Z');
@@ -140,9 +143,9 @@ test('Aggu sees relevant static research, refuses duplicate proposals and can pr
   const answer=localAggu('How much is Currumbin?', 'guragam',17,allTripStops([]));
   assert.match(answer.reply,/A\$430/);assert.match(answer.reply,/3–17/);assert.match(answer.reply,/10 December 2026/);assert.match(answer.reply,/not a live quote/i);assert.equal(answer.toolCall,undefined);
   const duplicate=parseAgguTool('add_itinerary_stop',{dayNumber:14,title:'Dreamworld'});assert.ok(duplicate);
-  assert.throws(()=>prepareAgguAction(duplicate,[]),/already on day 14/i);
+  assert.throws(()=>prepareAgguAction(duplicate,[]),/already on day 15/i);
   const sharedAlias=parseAgguTool('add_itinerary_stop',{dayNumber:14,title:'Dreamworld & WhiteWater World'});assert.ok(sharedAlias);
-  assert.throws(()=>prepareAgguAction(sharedAlias,[]),/already on day 14/i,'an ambiguous catalogue alias must not bypass duplicate checks');
+  assert.throws(()=>prepareAgguAction(sharedAlias,[]),/already on day 15/i,'an ambiguous catalogue alias must not bypass duplicate checks');
   const removed:TripEvent={id:'remove-dreamworld',kind:'note',createdAt:'2026-12-01T00:00:02.000Z',data:encodeStopChange(14,{op:'delete',id:'plan2-14-dreamworld'})};
   assert.throws(()=>prepareAgguAction(sharedAlias,[removed]),/matches more than one attraction/i,'a shared alias must be disambiguated even after the original stop is removed');
   const add=parseAgguTool('add_itinerary_stop',{dayNumber:8,title:'Sydney Action Park',time:'10:00',address:'Prospect, NSW',estimatedCostAud:50,notes:'Verify total.'});assert.ok(add);

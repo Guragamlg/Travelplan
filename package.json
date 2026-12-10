@@ -18,7 +18,9 @@
     "test:browser:cloud": "node tests/browser-cloud.mjs",
     "test:browser:upgrade": "node tests/browser-upgrade.mjs",
     "test:browser:phase4": "node tests/browser-phase4.mjs",
-    "test:browser:phase4:legacy": "node tests/browser-phase4-legacy.mjs"
+    "test:browser:phase4:legacy": "node tests/browser-phase4-legacy.mjs",
+    "test:browser:phase5": "node tests/browser-phase5.mjs",
+    "test:browser:phase5:legacy": "node tests/browser-phase5-legacy.mjs"
   },
   "dependencies": {
     "@fontsource/instrument-serif": "^5.2.8",

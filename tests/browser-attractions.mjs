@@ -64,11 +64,11 @@ try{
   const d=await open(desktop),m=await open(phone);
   // Verify the new worker really saved both collections, not just a version label.
   await connection(m);await m.getByText('Guide saved offline',{exact:true}).waitFor({timeout:90000});
-  const cached=await m.evaluate(async()=>{const cache=await caches.open('long-way-shell-v15');const keys=await cache.keys();return {
+  const cached=await m.evaluate(async()=>{const cache=await caches.open('long-way-shell-v16');const keys=await cache.keys();return {
     baseline:keys.filter(req=>new URL(req.url).pathname.startsWith('/places/')&&req.url.endsWith('.jpg')).length,
     guide:keys.filter(req=>new URL(req.url).pathname.startsWith('/attractions/')&&req.url.endsWith('.jpg')).length,
     manifest:!!await cache.match('/attractions/manifest.js'),action:!!await cache.match('/attractions/sydney-action-park.jpg')};});
-  assert.deepEqual(cached,{baseline:75,guide:6,manifest:true,action:true});await close(m);
+  assert.deepEqual(cached,{baseline:84,guide:6,manifest:true,action:true});await close(m);
 
   await enterHub(d);assert.equal(await d.locator('.hub-card').count(),25);
   assert.match(await d.locator('.hub-disclaimer').textContent(),/Research snapshot: 10 December 2026/);
@@ -81,9 +81,9 @@ try{
   // Existing stops link in both directions and cannot be duplicated by the hub.
   await d.getByRole('button',{name:'View Warner Bros. Movie World details'}).click();
   let dialog=d.getByRole('dialog',{name:'Warner Bros. Movie World'});await dialog.waitFor();
-  assert.equal(await dialog.getByRole('button',{name:'Add optional stop'}).count(),0);assert.match(await dialog.textContent(),/Day 11/);
+  assert.equal(await dialog.getByRole('button',{name:'Add optional stop'}).count(),0);assert.match(await dialog.textContent(),/Day 13/);
   await dialog.getByRole('button',{name:'Route',exact:true}).click();await d.locator('.map-side-card select').waitFor();
-  assert.equal(await d.locator('.map-side-card select').inputValue(),'11');await d.getByRole('button',{name:'Open day 11'}).click();
+  assert.equal(await d.locator('.map-side-card select').inputValue(),'13');await d.getByRole('button',{name:'Open day 13'}).click();
   const baseline=d.locator('.stop-item').filter({has:d.getByRole('heading',{name:/Movie World/})});await baseline.waitFor();
   await baseline.getByRole('button',{name:'View Warner Bros. Movie World ticket details'}).click();
   dialog=d.getByRole('dialog',{name:'Warner Bros. Movie World'});await dialog.waitFor();
@@ -140,5 +140,5 @@ try{
   await m.getByRole('button',{name:'Open Aggu’s AI'}).click();await m.getByLabel('Ask Aggu’s AI').fill('How much is Sydney Action Park?');await m.getByRole('button',{name:'Send message'}).click();
   await m.getByText(/Research snapshot 10 December 2026, not a live quote/).last().waitFor();assert.match(await m.getByRole('dialog',{name:'Aggu’s AI'}).textContent(),/age-specific prices and free-entry rules are not verified/i);
   assert.deepEqual(errors,[]);
-  console.log(`Attractions browser checks passed: links, filters, budget, 81 cached photos, offline add/PDF/Aggu, ${firstCodes.length}+${reverseCodes.length} QR pages, concurrent duplicate review/removal and responsive comparison.`);
+  console.log(`Attractions browser checks passed: links, filters, budget, 90 cached photo assets, offline add/PDF/Aggu, ${firstCodes.length}+${reverseCodes.length} QR pages, concurrent duplicate review/removal and responsive comparison.`);
 }finally{await desktop.close();await phone.close();await browser.close();}

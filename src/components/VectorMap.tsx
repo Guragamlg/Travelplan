@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import maplibregl, {type GeoJSONSource, type Map as MapInstance} from 'maplibre-gl';
 import { mapsUrl, type Day } from '@/lib/trip';
-import { tripMapBounds, tripMapData, type TripMapData } from '@/lib/trip-map';
+import { overlayMapData, tripMapBounds, tripMapData, type TripMapData } from '@/lib/trip-map';
 import type {TripStop} from '@/lib/trip-events';
 import { roadStops } from '@/lib/road-stops';
 import { OPENFREEMAP, proxyMapUrl } from '@/lib/map-resource';
@@ -20,9 +20,10 @@ function dayCenter(day:number|null,tripDays:Day[],data:TripMapData):[number,numb
   if(pin)return [pin[0],pin[1]];
   return selected.locationUnverified?null:[selected.coordinates[1],selected.coordinates[0]];
 }
-export default function VectorMap({day,styleName,region,online,showStops,tripStops,tripDays,onError}:{day:number|null;styleName:'dark'|'light';region:SavedMap|null;online:boolean;showStops:boolean;tripStops:TripStop[];tripDays:Day[];onError:()=>void}){
+export default function VectorMap({day,styleName,region,online,showStops,overlays,tripStops,tripDays,onError}:{day:number|null;styleName:'dark'|'light';region:SavedMap|null;online:boolean;showStops:boolean;overlays:{dad:boolean;uncle:boolean;explore:boolean};tripStops:TripStop[];tripDays:Day[];onError:()=>void}){
   const container=useRef<HTMLDivElement>(null),mapRef=useRef<MapInstance|null>(null),errorRef=useRef(onError),stopsRef=useRef(showStops),dayRef=useRef(day),daysRef=useRef(tripDays);
   const data=useMemo(()=>tripMapData(tripStops,tripDays),[tripStops,tripDays]),dataRef=useRef(data),tripStopsRef=useRef(tripStops);
+  const overlaysRef=useRef(overlays);overlaysRef.current=overlays;
   const [expanded,setExpanded]=useState<{photo:ResolvedPlacePhoto;name:string}|null>(null);
   errorRef.current=onError;stopsRef.current=showStops;dayRef.current=day;dataRef.current=data;tripStopsRef.current=tripStops;daysRef.current=tripDays;
   useEffect(()=>{
@@ -48,7 +49,28 @@ export default function VectorMap({day,styleName,region,online,showStops,tripSto
       map.addLayer({id:'trip-pins',type:'circle',source:'trip-pins',paint:{'circle-radius':7,'circle-color':loopColor,'circle-opacity':['case',['get','option'],0.65,1],'circle-stroke-width':2,'circle-stroke-color':'#ffffff'}});
       map.addSource('road-stops',{type:'geojson',data:{type:'FeatureCollection',features:roadStops.map(stop=>({type:'Feature',properties:{id:stop.id},geometry:{type:'Point',coordinates:[stop.coordinates[1],stop.coordinates[0]]}}))}});
       map.addLayer({id:'road-stops',type:'circle',source:'road-stops',layout:{visibility:stopsRef.current?'visible':'none'},paint:{'circle-radius':5,'circle-color':'#4d80a3','circle-stroke-width':2,'circle-stroke-color':'#ffffff'}});
+      const overlayData=overlayMapData();
+      for(const [key,color,offset] of [['dad','#e5b779',[-14,0]],['uncle','#68cbb4',[14,0]],['explore','#bd96d7',[0,-14]]] as const){
+        const id=`overlay-${key}`;
+        map.addSource(id,{type:'geojson',data:overlayData[key]});
+        map.addLayer({id,type:'circle',source:id,layout:{visibility:overlaysRef.current[key]?'visible':'none'},paint:{'circle-radius':6,'circle-color':color,'circle-stroke-width':2,'circle-stroke-color':'#ffffff','circle-translate':[...offset]}});
+        map.on('click',id,event=>{
+          const feature=event.features?.[0];if(!feature||feature.geometry.type!=='Point')return;
+          const [lon,lat]=feature.geometry.coordinates;
+          const wrap=document.createElement('div'),title=document.createElement('strong'),text=document.createElement('p'),source=document.createElement('a'),link=document.createElement('a');
+          title.textContent=String(feature.properties?.name||'Planning reference');text.textContent=String(feature.properties?.description||'Check details before travel.');
+          source.textContent='Research source';source.href=String(feature.properties?.source||'');source.target='_blank';source.rel='noreferrer';
+          link.textContent='Open in Maps (online)';link.href=mapsUrl(title.textContent,[lat,lon]);link.target='_blank';link.rel='noreferrer';
+          wrap.append(title,text,source,document.createTextNode(' · '),link);new maplibregl.Popup().setLngLat([lon,lat]).setDOMContent(wrap).addTo(map);
+        });
+        map.on('mouseenter',id,()=>{map.getCanvas().style.cursor='pointer';});map.on('mouseleave',id,()=>{map.getCanvas().style.cursor='';});
+      }
+      const hitsOverlay=(point:maplibregl.Point)=>{
+        const layers=['overlay-dad','overlay-uncle','overlay-explore'].filter(id=>map.getLayer(id)&&map.getLayoutProperty(id,'visibility')!=='none');
+        return layers.length>0&&map.queryRenderedFeatures(point,{layers}).length>0;
+      };
       map.on('click','road-stops',event=>{
+        if(hitsOverlay(event.point))return;
         const stop=roadStops.find(item=>item.id===event.features?.[0]?.properties?.id);if(!stop)return;
         const wrap=document.createElement('div'),title=document.createElement('strong'),text=document.createElement('p'),link=document.createElement('a');
         title.textContent=stop.name;text.textContent=`${stop.direction}. Check current signs, access and facilities.`;
@@ -57,13 +79,14 @@ export default function VectorMap({day,styleName,region,online,showStops,tripSto
       });
       map.on('click','trip-days',event=>{
         // A stop pin at the same point takes precedence over the general day area.
-        if(map.queryRenderedFeatures(event.point,{layers:['trip-pins']}).length)return;
+        if(hitsOverlay(event.point)||map.queryRenderedFeatures(event.point,{layers:['trip-pins']}).length)return;
         const feature=event.features?.[0];if(!feature)return;
         const wrap=document.createElement('div'),title=document.createElement('strong'),text=document.createElement('p');
         title.textContent=String(feature.properties?.name||'Trip day');text.textContent=`Day ${String(feature.properties?.day||'')}: general area, not a precise stop.`;wrap.append(title,text);
         new maplibregl.Popup().setLngLat(event.lngLat).setDOMContent(wrap).addTo(map);
       });
       map.on('click','trip-pins',event=>{
+        if(hitsOverlay(event.point))return;
         // The same venue can be used on several days (e.g. rental pickup and
         // return). Prefer the selected day when overlapping pins are clicked.
         const feature=event.features?.find(item=>Number(item.properties?.day)===dayRef.current)||event.features?.[0];
@@ -109,5 +132,6 @@ export default function VectorMap({day,styleName,region,online,showStops,tripSto
     else map.fitBounds(region?regionBounds(region):tripMapBounds(data),{padding:35,duration:500});
   },[day,region,data]);
   useEffect(()=>{const map=mapRef.current;if(map?.getLayer('road-stops'))map.setLayoutProperty('road-stops','visibility',showStops?'visible':'none');},[showStops]);
+  useEffect(()=>{const map=mapRef.current;if(!map)return;for(const key of ['dad','uncle','explore'] as const){const id=`overlay-${key}`;if(map.getLayer(id))map.setLayoutProperty(id,'visibility',overlays[key]?'visible':'none');}},[overlays.dad,overlays.uncle,overlays.explore]);
   return <><div ref={container} className="vector-map" role="region" aria-label="Interactive trip map. Colours mark original date groups; lines connect saved points, not driving directions."/>{expanded&&<PlacePhotoDialog photo={expanded.photo} name={expanded.name} onClose={()=>setExpanded(null)}/>}</>;
 }

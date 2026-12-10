@@ -98,6 +98,25 @@ try{
   },downloaded.brisbane);
   assert.equal(missing,404,'missing snapshot resources must not fall back to the live provider');
   assert.equal(await page.getByText(/Some map resources are unavailable/).count(),0);
+  // Independently switch all three new overlays. The Dad parking reference
+  // overlaps the day-4 trip pin; its translated dot must be clickable without
+  // also opening the underlying trip popup. Then hide it and open the trip pin.
+  const dad=page.getByLabel('Dad · fuel & parking'),uncle=page.getByLabel('Uncle · chargers'),explore=page.getByLabel('Explore · ideas');
+  assert.deepEqual([await dad.isChecked(),await uncle.isChecked(),await explore.isChecked()],[false,true,false]);
+  await dad.check();await uncle.uncheck();await explore.check();
+  assert.deepEqual([await dad.isChecked(),await uncle.isChecked(),await explore.isChecked()],[true,false,true]);
+  await page.locator('.map-side-card select').selectOption('4');await page.waitForTimeout(900);
+  const referenceCanvas=page.locator('.maplibregl-canvas'),referenceBox=await referenceCanvas.boundingBox();assert.ok(referenceBox);
+  await referenceCanvas.click({position:{x:referenceBox.width/2-14,y:referenceBox.height/2}});
+  const reference=page.locator('.maplibregl-popup-content').filter({hasText:'Commuter parking'});await reference.waitFor({timeout:10000});
+  assert.equal(await page.locator('.maplibregl-popup-content').count(),1,'the overlapping trip pin must not open a second popup');
+  assert.match(await reference.getByRole('link',{name:'Research source'}).getAttribute('href'),/translink\.com\.au/);
+  await page.locator('.maplibregl-popup-close-button').click();await dad.uncheck();await uncle.check();await explore.uncheck();
+  assert.deepEqual([await dad.isChecked(),await uncle.isChecked(),await explore.isChecked()],[false,true,false]);
+  await page.waitForTimeout(300);await referenceCanvas.click({position:{x:referenceBox.width/2,y:referenceBox.height/2}});
+  const tripPin=page.locator('.maplibregl-popup-content').filter({hasText:'Day 4.'});await tripPin.waitFor({timeout:10000});
+  await page.locator('.maplibregl-popup-close-button').click();
+
   // Select a day whose first pin is in the saved area. The renderer centers on
   // that pin; its popup should show the same offline image and attribution.
   await page.locator('.map-side-card select').selectOption('3');
@@ -112,5 +131,5 @@ try{
   const dialog=page.getByRole('dialog',{name:'Hertz Ipswich Downtown'});await dialog.waitFor();
   assert.match(await dialog.textContent(),/LuvsMG481.*CC BY-SA 4\.0/);await dialog.getByRole('button',{name:'Close'}).click();
   assert.deepEqual(errors,[]);
-  console.log(`Offline MapLibre browser test passed: ${downloaded.manifest.tiles} synthetic tiles, pinned styles/sprites/glyphs, cross-tab lock, offline reload and attributed photo popup.`);
+  console.log(`Offline MapLibre browser test passed: ${downloaded.manifest.tiles} synthetic tiles, pinned styles/sprites/glyphs, cross-tab lock, independent reference layers, offline reload and attributed photo popup.`);
 }finally{await context.close();await browser.close();}

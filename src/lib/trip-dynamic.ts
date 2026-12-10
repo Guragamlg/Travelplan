@@ -31,7 +31,7 @@ export type TripLogistics={
 };
 export const initialLogistics:TripLogistics={
   homeBase:{area:'Deebing Heights, Queensland'},
-  sydneyAirbnb:{name:'Sydney Airbnb',checkIn:'19 December 2026',checkOut:'22 December 2026',parkingNotes:''},
+  sydneyAirbnb:{name:'Sydney Airbnb · Marsden Park–Parramatta corridor',checkIn:'19 December 2026',checkOut:'24 December 2026',parkingNotes:''},
   hotel:{name:'',checkIn:'',checkOut:'',parkingNotes:''},
   rentalCar:{vehicle:'Toyota RAV4 Hybrid',pickupBranch:'Hertz Ipswich Downtown, Yamanto',pickupTime:'16 December · morning, confirm time',returnBranch:'Hertz Ipswich Downtown, Yamanto',returnTime:'3 January · confirm Sunday handover',fuelType:'Check the actual fuel-door label and manual',notes:''},
   flights:{arrivalInfo:'Brisbane Airport · 14 December, 5:30 pm AEST; confirm flight',departureInfo:'Brisbane Airport · 5 January; confirm flight time'},

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {days,chapters,COFFS_OVERNIGHT_NOTE} from '../src/lib/trip';
 import {legacyDays} from '../src/lib/trip-legacy-v1';
+import {legacyDaysV2} from '../src/lib/trip-legacy-v2';
 import {allTripStops,stopsForDay,visibleDayNotes} from '../src/lib/trip-events';
 import {DAY_NOTE_TARGET,encodeEntryChange,encodeStopChange,encodeStopNote} from '../src/lib/trip-mutations';
 import {tripLoops,tripMapData} from '../src/lib/trip-map';
@@ -22,28 +23,32 @@ test('the unified 23-day plan has the agreed dates, choices, safety notes and du
   const all=days.flatMap(day=>day.places);const ids=all.map(place=>place.id);
   assert.ok(ids.every(id=>id&&/^[A-Za-z0-9_-]{5,83}$/.test(id)));assert.equal(new Set(ids).size,ids.length);
   const expectations:Record<number,RegExp[]>={
-    1:[/5:30 pm/,/Uncle/],2:[/no rental car/i],3:[/RAV4 Hybrid/,/Lone Pine/,/Coot-tha/,/Streets Beach/],
-    4:[/50¢/,/Queen Street/,/Enchanted Garden/],5:[/Shorncliffe/,/Ipswich Nature Centre/,/full tank/i],
-    6:[/5 am AEST/,/~920 km/,/~10.5 hours/,/~1.5 hours/,/Ballina \/ Woodburn/,/Big Banana/,/Heatherbrae \/ Nabiac/,/night 1 of 3/],
-    7:[/Circular Quay/,/Opera House/,/Harbour Bridge/,/Manly ferry/,/Taronga Zoo/,/Darling Harbour/,/night 2 of 3/],
-    8:[/Scenic World/,/Three Sisters/,/Bondi/,/4-Attraction Merlin Pass/,/Luna Park/,/Mrs Macquarie/,/night 3 of 3/],
-    9:[/8 am AEDT/,/Port Stephens/,/Koala Hospital/,/Coffs Jetty/,/Cape Byron/,/not guaranteed/,/overnight/i],
-    10:[/Orion Lagoon/,/Groceries/],11:[/Movie World OR Sea World/,/Surfers Paradise/,/RACQ/,/2-for-1/],
-    12:[/Burleigh OR Kirra OR South Bank/,/feast/i,/closures/i],13:[/Pacific Fair OR Harbour Town/,/Wet’n’Wild OR Broadbeach/],
-    14:[/Dreamworld/,/WhiteWater World/,/SkyPoint/,/pass/i],15:[/Tangalooma/,/North Stradbroke/,/SeaLink/,/50¢/],
-    16:[/Australia Zoo/,/Glass House Mountains/,/Mooloolaba/],17:[/Currumbin/,/Burleigh Point/,/Australian Outback Spectacular/],
-    18:[/South Bank/,/Surfers Paradise/,/8:30 pm/,/7:45 pm/,/midnight/],19:[/Gallery Walk/,/Curtis Falls/,/Glow Worm Caves/,/Springbrook/,/15%/],
-    20:[/Chemist Warehouse/,/Coles/,/Brisbane DFO/,/Last full rental day/i],21:[/2027-01-03/,/normally closed Sunday/,/after-hours key drop/,/Monday handover/],
+    1:[/5:30 pm/,/Uncle/],2:[/no rental car/i],3:[/RAV4 Hybrid/,/Lone Pine/,/Coot-tha/],
+    4:[/50¢/,/QAGOMA/,/Streets Beach/],5:[/Springfield/,/Orion Lagoon/,/full tank/i,/EV/],
+    6:[/5 am convoy/,/920 km/,/360 km/,/Ballina/,/Coffs Harbour/,/Thrumster/,/Heatherbrae/,/five nights/],
+    7:[/Circular Quay/,/Opera House/,/Harbour Bridge/,/night 2 of 5/],
+    8:[/Darling Harbour/,/Merlin Pass/,/night 3 of 5/],9:[/Scenic World/,/Three Sisters/,/Leura/,/night 4 of 5/],
+    10:[/Featherdale/,/Blue Mountains/,/Marsden Park/,/friend/i,/night 5 of 5/],
+    11:[/24 December/,/double demerits/,/Thrumster/,/Coffs Harbour/,/overnight/i],
+    12:[/Christmas/,/home/i,/feast/i,/closures/i],13:[/Movie World/,/Wet’n’Wild/,/alternatives/i],
+    14:[/Sea World/,/Surfers Paradise/],15:[/Dreamworld/,/WhiteWater World/,/seasonal/i],
+    16:[/Tangalooma/,/North Stradbroke/,/SeaLink/,/Do not assume the island bus is 50¢/],
+    17:[/Australia Zoo/],18:[/South Bank/,/8:30 pm/,/7:45 pm/,/midnight/],
+    19:[/Currumbin/,/Burleigh Point/,/New Year/],20:[/Brisbane DFO/,/Skygate/],
+    21:[/2027-01-03/,/normally closed Sunday/,/after-hours key drop/,/Monday handover/],
     22:[/zero-driving/i,/baggage weight/,/Farewell dinner/],23:[/UAE/,/Brisbane Airport/],
   };
   for(const [number,patterns] of Object.entries(expectations))for(const pattern of patterns)assert.match(text(Number(number)),pattern,`day ${number}: ${pattern}`);
   assert.equal(days[5].places.filter(place=>/break [123]/.test(place.name)).length,3);
   assert.equal(all.find(place=>place.id==='base-6-0')?.name,'Hertz Ipswich Downtown');
   assert.equal(days[20].places[0].id,'base-6-0');
-  assert.equal(days[8].state,'NSW → QLD');assert.equal(days[5].state,'QLD → NSW');
-  const reused=all.filter(place=>place.id?.startsWith('base-'));
-  const safeReuses=new Set(['base-1-0','base-1-1','base-1-2','base-2-0','base-2-1','base-3-0','base-3-3','base-3-4','base-3-5','base-4-0','base-4-3','base-4-4','base-4-6','base-5-0','base-6-0','base-23-0']);
-  assert.ok(reused.every(place=>safeReuses.has(place.id!)));
+  assert.equal(days[10].state,'NSW → QLD');assert.equal(days[5].state,'QLD → NSW');
+  // A durable ID can move, but never silently identify a different stop. The
+  // two renamed IDs below remain the same check-in and Sea World attraction.
+  const previous=legacyDaysV2.flatMap(day=>day.places);
+  for(const place of all){const old=previous.find(item=>item.id===place.id);if(old&&!['plan2-06-sydney','plan2-11-seaworld'].includes(place.id!))assert.equal(place.name,old.name,place.id);}
+  assert.equal(all.find(place=>place.id==='plan2-06-sydney')?.name,'Sydney Airbnb · check-in');
+  assert.equal(all.find(place=>place.id==='plan2-11-seaworld')?.name,'Sea World Gold Coast');
 });
 
 test('legacy indexed edits are recovered rather than attached to unrelated new stops',()=>{
@@ -53,7 +58,7 @@ test('legacy indexed edits are recovered rather than attached to unrelated new s
   const returnNote=event('old-return-note',encodeStopNote(6,'base-6-0','Keep this return reminder'),4);
   const stops=allTripStops([movie,named,moved,returnNote]);
   const oldMovie=stops.find(stop=>stop.id==='base-7-0');assert.equal(oldMovie?.legacy,true);assert.equal(oldMovie?.day,7);assert.equal(oldMovie?.note,'A family note about the old park day');
-  assert.equal(stops.find(stop=>stop.id==='plan2-11-movieworld')?.note,days[10].places[0].note);
+  assert.equal(stops.find(stop=>stop.id==='plan2-11-movieworld')?.note,days[12].places.find(place=>place.id==='plan2-11-movieworld')?.note);
   assert.equal(stops.find(stop=>stop.id==='base-8-1')?.note,'Grandma loves the birds');
   assert.equal(stops.find(stop=>stop.id==='base-8-1')?.legacy,true);
   assert.equal(stops.find(stop=>stop.id==='base-8-2')?.day,9);
@@ -76,28 +81,25 @@ test('legacy delete, restore and conditional undo remain deterministic',()=>{
 });
 
 test('one-click Coffs note is shareable, compensatable and included in calendar/PDF/Aggu',()=>{
-  const note=event('coffs-note-one',{day:9,target:DAY_NOTE_TARGET,note:COFFS_OVERNIGHT_NOTE},1);
-  const remove=event('coffs-remove-one',encodeEntryChange(9,{op:'delete',id:note.id}),2);
-  assert.equal(visibleDayNotes([note],9).length,1);assert.equal(visibleDayNotes([note,remove],9).length,0);
+  const note=event('coffs-note-one',{day:11,target:DAY_NOTE_TARGET,note:COFFS_OVERNIGHT_NOTE},1);
+  const remove=event('coffs-remove-one',encodeEntryChange(11,{op:'delete',id:note.id}),2);
+  assert.equal(visibleDayNotes([note],11).length,1);assert.equal(visibleDayNotes([note,remove],11).length,0);
   assert.match(createTripPDF([note]).output(),/Optional Coffs Harbour overnight/);
-  assert.ok(calendarText(days[8],[COFFS_OVERNIGHT_NOTE]).replace(/\r\n /g,'').includes('Optional Coffs Harbour overnight'));
-  assert.equal(agguContext(allTripStops([note]),[note],9,'day 9').notes[0].text,COFFS_OVERNIGHT_NOTE);
+  assert.ok(calendarText(days[10],[COFFS_OVERNIGHT_NOTE]).replace(/\r\n /g,'').includes('Optional Coffs Harbour overnight'));
+  assert.equal(agguContext(allTripStops([note]),[note],11,'day 11').notes[0].text,COFFS_OVERNIGHT_NOTE);
 });
 
 test('map has three separate coloured loop groups and optional places are pins only',()=>{
   const stops=allTripStops([]),map=tripMapData(stops);
-  assert.deepEqual(tripLoops.map(loop=>[loop.firstDay,loop.lastDay]),[[3,5],[6,9],[10,21]]);
+  assert.deepEqual(tripLoops.map(loop=>[loop.firstDay,loop.lastDay]),[[3,5],[6,11],[12,21]]);
   assert.deepEqual(new Set(map.line.features.map(feature=>feature.properties.loop)),new Set(['brisbane','sydney','coast']));
   for(const id of ['plan2-06-ballina','plan2-06-coffs','plan2-06-heatherbrae','plan2-08-mountains','plan2-15-straddie','plan2-16-zoo'])assert.ok(map.stops.features.some(feature=>feature.properties.id===id),id);
-  // Geographically distinct alternatives each need the right pin and Maps link,
-  // not one combined stop whose coordinates silently point at only one option.
-  for(const [first,second] of [['plan2-07-manly','plan2-07-taronga'],['plan2-09-dunes','plan2-09-koala'],['plan2-11-movieworld','plan2-11-seaworld'],['plan2-12-beach','plan2-12-kirra'],['plan2-12-kirra','plan2-12-southbank'],['plan2-13-shopping','plan2-13-harbourtown'],['plan2-13-water','plan2-13-broadbeach']]){
+  for(const [first,second] of [['phase5-10-featherdale','phase5-10-mountains'],['plan2-11-movieworld','plan2-13-water'],['plan2-15-straddie','plan2-15-moreton']]){
     const a=map.stops.features.find(feature=>feature.properties.id===first),b=map.stops.features.find(feature=>feature.properties.id===second);
     assert.ok(a&&b,`${first} and ${second} have their own pins`);assert.notDeepEqual(a.geometry.coordinates,b.geometry.coordinates);
     assert.equal(a.properties.option,true);assert.equal(b.properties.option,true);
-    assert.ok(!a.properties.name.includes(' OR ')&&!b.properties.name.includes(' OR '));
   }
-  const optional=map.stops.features.find(feature=>feature.properties.id==='plan2-08-mountains')!;assert.equal(optional.properties.option,true);
+  const optional=map.stops.features.find(feature=>feature.properties.id==='plan2-15-moreton')!;
   assert.ok(!map.line.features.some(feature=>feature.geometry.coordinates.some(point=>point[0]===optional.geometry.coordinates[0]&&point[1]===optional.geometry.coordinates[1])));
   assert.ok(map.line.features.some(feature=>feature.properties.loop==='sydney'&&feature.geometry.coordinates.length>5));
   assert.ok(stopsForDay(stops,6).length>=5);
@@ -108,13 +110,15 @@ test('offline Aggu rental, fuel and road-rule answers contain no old return book
   const rental=localAggu('tell me about the rental','dad',1,stops).reply;
   assert.match(rental,/16 December/);assert.match(rental,/Sunday 3 January/);assert.match(rental,/normally closed Sunday/);assert.doesNotMatch(rental,/19 December at 10/);
   const fuel=localAggu('petrol grade','dad',1,stops).reply;assert.match(fuel,/91 and 95/);assert.match(fuel,/fuel-door label/);
-  const road=localAggu('demerit points','dad',1,stops).reply;assert.match(road,/19–22 December/);assert.match(road,/year-round/);
+  const road=localAggu('demerit points','dad',1,stops).reply;assert.match(road,/24 December northbound drive is within that period/);assert.match(road,/year-round/);
 });
 
-test('current SQL seeds are generated from exactly the same 23 public days',async()=>{
-  for(const file of ['supabase/aus_trip_itinerary_seed.sql','supabase/aus_trip_itinerary_refresh_v3.sql']){
+test('current SQL seed and guarded refresh contain exactly the 23 public days',async()=>{
+  for(const file of ['supabase/aus_trip_itinerary_seed.sql','supabase/aus_trip_itinerary_refresh_v4.sql']){
     const sql=await readFile(file,'utf8');const payloads=[...sql.matchAll(/\$day\$(.*?)\$day\$::jsonb/g)].map(match=>JSON.parse(match[1]));
-    assert.deepEqual(payloads,days);assert.match(sql,/on conflict \(room_id,id\) do update/i);assert.match(sql,/payload->>'kind'='base_day'/);
-    assert.doesNotMatch(sql,/private-sydney|private-base/i);
+    assert.deepEqual(payloads,days);assert.match(sql,/payload->>'kind'='base_day'/);
+    assert.match(sql,/REPLACE_WITH_FAMILY_KEY_SHA256/);assert.doesNotMatch(sql,/private-sydney|private-base/i);
   }
+  const historical=await readFile('supabase/aus_trip_itinerary_refresh_v3.sql','utf8');
+  assert.deepEqual([...historical.matchAll(/\$day\$(.*?)\$day\$::jsonb/g)].map(match=>JSON.parse(match[1])),legacyDaysV2);
 });

@@ -1,6 +1,7 @@
 import type { TripEvent } from './storage';
 import { days, type Day, type Place, type PlaceKind } from './trip';
 import { legacyDays } from './trip-legacy-v1';
+import { legacyDaysV2 } from './trip-legacy-v2';
 import { placePhotos } from '../data/placePhotos';
 import { attractionPhotos } from '../data/attractionPhotos';
 import { photoIdentityKeys } from './photo-identity';
@@ -51,7 +52,9 @@ export function allTripStops(events:TripEvent[], baseline:Day[]=days):TripStop[]
   const byId=new Map(stops.map(stop=>[stop.id,stop]));
   const resolved=resolveAgguBatches(events,safeSharedEvent),sorted=resolved.events;
   const batchUndoChildren=new Set(resolved.batches.filter(item=>item.accepted&&item.batch.undoOf).flatMap(item=>item.batch.changes.map(child=>child.id)));
-  const legacy=legacyDays.flatMap(day=>day.places.map((place,index)=>({place,day:day.number,id:`base-${day.number}-${index}`})));
+  const legacy=[...legacyDaysV2.flatMap(day=>day.places.map((place,index)=>({place,day:day.number,id:place.id||`base-${day.number}-${index}`}))),
+    ...legacyDays.flatMap(day=>day.places.map((place,index)=>({place,day:day.number,id:`base-${day.number}-${index}`})))];
+  const familyIds=new Set<string>();
   const referenced=new Set<string>();
   for(const event of sorted){
     if(event.kind!=='note')continue;
@@ -98,7 +101,7 @@ export function allTripStops(events:TripEvent[], baseline:Day[]=days):TripStop[]
         photoCredit:attributed?photoCredit as string:undefined,photoLicense:attributed?photoLicense as string:undefined,
         photoAlt:attributed&&typeof photoAlt==='string'?photoAlt:undefined,photoCaption:attributed&&typeof photoCaption==='string'?photoCaption:undefined,
         photoHash:attributed&&typeof photoHash==='string'?photoHash:undefined,photoLicenseUrl:attributed&&typeof photoLicenseUrl==='string'?photoLicenseUrl:undefined};
-      if(!byId.has(id)){stops.push(stop);byId.set(id,stop);}
+      if(!byId.has(id)){stops.push(stop);byId.set(id,stop);familyIds.add(id);}
       continue;
     }
     if(event.kind!=='note')continue;
@@ -159,8 +162,8 @@ export function allTripStops(events:TripEvent[], baseline:Day[]=days):TripStop[]
       const target=event.data.target;
       const oldIds=new Set(legacy.filter(item=>item.day===event.data.day&&item.place.name===target).map(item=>item.id));
       for(const stop of stops){
-        const oldMatch=oldIds.has(stop.id) && (stop.legacy ? stop.day===event.data.day&&stop.name===target : true);
-        const familyMatch=!stop.id.startsWith('base-')&&!stop.id.startsWith('plan2-')&&stop.day===event.data.day&&stop.name===target;
+        const oldMatch=oldIds.has(stop.id);
+        const familyMatch=familyIds.has(stop.id)&&stop.day===event.data.day&&stop.name===target;
         const currentMatch=!oldIds.size&&stop.day===event.data.day&&stop.name===target;
         if(oldMatch||familyMatch||currentMatch){stop.note=String(event.data.note);stop.revision=event.id;}
       }
@@ -191,6 +194,19 @@ export function allTripStops(events:TripEvent[], baseline:Day[]=days):TripStop[]
     if(keys.some(key=>seen.has(key)))stop.photoInvalidated=true;
     else for(const key of keys)seen.add(key);
     catalogueImages.set(stop.day,seen);
+  }
+  // A recovered legacy stop may use the same reviewed original as its Phase 5
+  // successor. Keep both records, but suppress the later image on that day.
+  const seenByDay=new Map<number,Set<string>>();
+  for(const stop of stops){
+    if(stop.deleted||stop.photoInvalidated)continue;
+    const built=placePhotos[stop.id];
+    const photo=built&&built.stopName===stop.name?built:null;
+    if(!photo)continue;
+    const seen=seenByDay.get(stop.day)||new Set<string>(),keys=photoIdentityKeys(photo);
+    if(keys.some(key=>seen.has(key)))stop.photoInvalidated=true;
+    else for(const key of keys)seen.add(key);
+    seenByDay.set(stop.day,seen);
   }
   return stops;
 }

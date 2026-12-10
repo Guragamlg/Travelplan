@@ -6,8 +6,8 @@ import {isAustralianPoint} from './australian-coordinates';
 
 export const tripLoops = [
   {id:'brisbane',label:'Brisbane / Ipswich',dates:'16–18 DEC',firstDay:3,lastDay:5,color:'#48ad9b'},
-  {id:'sydney',label:'Brisbane ↔ Sydney',dates:'19–22 DEC',firstDay:6,lastDay:9,color:'#e6b459'},
-  {id:'coast',label:'Coast / islands / sunshine',dates:'23 DEC–03 JAN',firstDay:10,lastDay:21,color:'#f28f7f'},
+  {id:'sydney',label:'Brisbane ↔ Sydney',dates:'19–24 DEC',firstDay:6,lastDay:11,color:'#e6b459'},
+  {id:'coast',label:'Coast / islands / sunshine',dates:'25 DEC–03 JAN',firstDay:12,lastDay:21,color:'#f28f7f'},
 ] as const;
 type LoopId=typeof tripLoops[number]['id'];
 type MapLoop=LoopId|'other';
@@ -62,4 +62,21 @@ export function tripMapData(stops:TripStop[],tripDays:Day[]=days):TripMapData{
   }
   const sydneyLine=line(sydneyPath,'sydney');if(sydneyLine)lines.push(sydneyLine);
   return {days:{type:'FeatureCollection',features:dayFeatures},stops:{type:'FeatureCollection',features:stopFeatures},line:{type:'FeatureCollection',features:lines}};
+}
+
+/** Public reference layers are independent of family events and never contain
+ * the device-only home or accommodation fields. Points are planning estimates. */
+export type OverlayProps={id:string;name:string;description:string;source:string};
+export type OverlayMapData={dad:FeatureCollection<Point,OverlayProps>;uncle:FeatureCollection<Point,OverlayProps>;explore:FeatureCollection<Point,OverlayProps>};
+import {convoyBackups,convoyHubs} from './convoy';
+import {attractions} from '../data/attractions';
+export function overlayMapData():OverlayMapData{
+  const point=(id:string,name:string,description:string,source:string,coordinates:[number,number]):Feature<Point,OverlayProps>=>
+    ({type:'Feature',properties:{id,name,description,source},geometry:{type:'Point',coordinates:[coordinates[1],coordinates[0]]}});
+  const dad=convoyHubs.map(h=>point(`fuel-${h.id}`,h.fuel.name,`${h.fuel.address}. ${h.fuel.note} Approximate area, not a verified entrance.`,h.fuel.source,h.coordinates));
+  dad.push(point('parking-springfield','Springfield Central Park ’n’ Ride','Commuter parking; verify current access, fees and clearance before entering.','https://translink.com.au/plan-your-journey/park-n-ride',[-27.677,152.901]));
+  const uncle=convoyHubs.map(h=>point(`charger-${h.id}`,h.charging.name,`${h.charging.address}. ${h.charging.connector}; ${h.charging.power}. ${h.charging.note} Approximate area, not a verified entrance.`,h.charging.source,h.coordinates));
+  for(const site of convoyBackups){if(site.coordinates)uncle.push(point(`charger-${site.id}`,site.name,`${site.address}. ${site.note} Approximate area, not a verified entrance.`,site.source,site.coordinates));}
+  const explore=attractions.filter(item=>item.coordinates&&isAustralianPoint(item.coordinates[0],item.coordinates[1])).map(item=>point(`explore-${item.id}`,item.name,`Optional idea · suggested day ${item.suggestedDay}. Check opening hours, tickets and access.`,item.sources[0]?.url||'',item.coordinates!));
+  return {dad:{type:'FeatureCollection',features:dad},uncle:{type:'FeatureCollection',features:uncle},explore:{type:'FeatureCollection',features:explore}};
 }

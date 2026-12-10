@@ -56,14 +56,14 @@ test('place, day and master PDF builders embed the selected photos with source a
   for(const day of days)for(const place of day.places){const photo=placePhoto(day,place)!;photos[photo.localUrl!]=await readFile(`public${photo.localUrl}`);}
   const place=createPlacePDF(days[0],days[0].places[0],photos).output();
   assert.equal((place.match(/\/Subtype \/Image/g)||[]).length,1);assert.match(place,/Kgbo/);assert.match(place,/creativecommons\.org/);assert.match(place,/commons\.wikimedia\.org/);
-  const dayWithDunes=createDayPDF(days[8],[],photos);
-  const pageStreams=(dayWithDunes.internal as unknown as {pages:string[][]}).pages.slice(1).map(page=>page?.join('\n')||'');
-  for(const caption of ['Stockton Sand Dunes, Port Stephens','Illustrative · koala at Billabong Zoo, not the Koala Hospital']){
+  const dayWithWildlife=createDayPDF(days[9],[],photos);
+  const pageStreams=(dayWithWildlife.internal as unknown as {pages:string[][]}).pages.slice(1).map(page=>page?.join('\n')||'');
+  for(const caption of ['Illustrative · koala at Billabong Zoo, not Featherdale Wildlife Park','The Three Sisters in the Blue Mountains']){
     const stream=pageStreams.find(page=>page.includes(caption));assert.ok(stream,`missing ${caption}`);assert.match(stream,/\/I\d+ Do/);assert.match(stream,/creativecommons\.org/);
   }
   const day=createDayPDF(days[0],edits,photos).output();
   assert.equal((day.match(/\/Subtype \/Image/g)||[]).length,3);assert.match(day,/Family detour/);assert.match(day,/PHOTO UNAVAILABLE/);assert.match(day,/not Yamanto Central/);
-  const master=createTripPDF([],photos).output();assert.equal((master.match(/\/Subtype \/Image/g)||[]).length,75);assert.match(master,/Illustrative/);assert.match(master,/not the Koala Hospital/);
+  const master=createTripPDF([],photos).output();assert.equal((master.match(/\/Subtype \/Image/g)||[]).length,new Set(days.flatMap(day=>day.places.map(place=>placePhoto(day,place)?.sha1))).size);assert.match(master,/Illustrative/);assert.match(master,/not Featherdale Wildlife Park/);
   const remote='https://upload.wikimedia.org/wikipedia/commons/thumb/1/12/Family_View.jpg/900px-Family_View.jpg';photos[remote]=photos['/places/base-3-4.jpg'];
   const family:TripEvent={id:'family-photo-extra',kind:'place',createdAt:'2026-12-01T00:00:00Z',data:{day:1,name:'Family photo stop',note:'',photo:remote,photoSource:'https://commons.wikimedia.org/wiki/File:Family_View.jpg',photoCredit:'Creator',photoLicense:'CC BY 4.0',photoHash:'f'.repeat(40)}};
   const populated=createTripPDF([family],photos);

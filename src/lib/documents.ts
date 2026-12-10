@@ -173,6 +173,8 @@ export function createTripPDF(events:TripEvent[] = [],photos:PdfPhotoData = {}):
   w.line(`Flights: ${omitPrivateLogistics(logistics.flights.arrivalInfo)} | ${omitPrivateLogistics(logistics.flights.departureInfo)}`,9);
   w.line(`Rental: ${omitPrivateLogistics(logistics.rentalCar.vehicle)}; ${omitPrivateLogistics(logistics.rentalCar.pickupBranch)} ${omitPrivateLogistics(logistics.rentalCar.pickupTime)}; return ${omitPrivateLogistics(logistics.rentalCar.returnBranch)} ${omitPrivateLogistics(logistics.rentalCar.returnTime)}.`,9);
   w.line(`Sydney stay: ${omitPrivateLogistics(logistics.sydneyAirbnb.name)}; ${omitPrivateLogistics(logistics.sydneyAirbnb.checkIn)} to ${omitPrivateLogistics(logistics.sydneyAirbnb.checkOut)}.`,9);
+  w.line('Original convoy research: RAV4 Hybrid and Uncle’s EV; see the current rental plan above. Confirm the EV model, range, CCS2 / Type 2, charging availability and backups. Coffs–Heatherbrae is roughly 360 km; plan a mid-coast charge and rest. Charge times and arrival are not guaranteed.',9);
+  w.line('NSW double demerits: 24 Dec 2026–3 Jan 2027 for specified offences. NSW is one hour ahead of QLD; stop overnight if fatigued.',9);
   if(logistics.hotel.name)w.line(`Hotel: ${omitPrivateLogistics(logistics.hotel.name)}; ${omitPrivateLogistics(logistics.hotel.checkIn)} to ${omitPrivateLogistics(logistics.hotel.checkOut)}.`,9);
   w.line('Planner details do not change reservations. Private addresses, host notes and booking references are not included.',8);w.gap(5);
   const checks=checklistItems(events);

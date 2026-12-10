@@ -41,7 +41,7 @@ test('offline guide returns detailed current day state and never classifies arbi
   const expense=event('expense-test-one','expense',{day:8,description:'Parking',category:'Transport',amount:12.5},5);
   const events=[added,deleted,renamed,shared,expense],stops=allTripStops(events).filter(s=>!s.deleted);
   const reply=localAggu('What are we doing on 21st december','dad',1,stops,false,events).reply;
-  for(const text of ['Day 8','Monday, 21 December 2026','Sydney / Blue Mountains','Family picnic','Bring water','10:30','Updated park','Meet at the gate','Scenic World','Merlin Pass','Pack hats','A$12.50'])assert.ok(reply.includes(text),text);
+  for(const text of ['Day 8','Monday, 21 December 2026','Darling Harbour, Sydney','Family picnic','Bring water','10:30','Updated park','Meet at the gate','Merlin Pass','Pack hats','A$12.50'])assert.ok(reply.includes(text),text);
   assert.ok(!reply.includes('Bondi Beach'));
   assert.match(localAggu('5 January 2028','dad',1,stops).reply,/outside this itinerary/i);
   const open=localAggu('solve homework','dad',1,stops).reply;assert.match(open,/hosted ai is unavailable/i);assert.doesNotMatch(open,/compass is set/i);

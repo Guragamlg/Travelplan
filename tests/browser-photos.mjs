@@ -50,7 +50,7 @@ try{
   const agguCheck=p.getByLabel('This image matches; use it for this stop.');assert.equal(await agguCheck.isChecked(),false);await agguCheck.check();
   await p.getByRole('button',{name:'Apply change'}).click();await p.getByText(/saved on this device\./i).last().waitFor();
   await p.getByRole('dialog',{name:'Aggu’s AI'}).getByRole('button',{name:'Close'}).click();
-  await p.getByRole('button',{name:/Koalas, lookouts & city lights/}).click();
+  await p.getByRole('button',{name:/Koalas & a city lookout/}).click();
   const agguStop=p.locator('.stop-item').filter({has:p.getByRole('heading',{name:/Coastal Rock Lookout/})});await agguStop.waitFor();
   assert.match(await agguStop.locator('img').getAttribute('src'),/Coastal_Rock_Lookout/);assert.match(await agguStop.textContent(),/Test Photographer/);
   await p.waitForFunction(async()=>{
@@ -64,7 +64,7 @@ try{
   });
   const detail=children(stored).find(event=>event.data.name==='Coastal Rock Lookout');assert.ok(detail);assert.ok(Object.keys(stored.data).length<=15);assert.ok(Object.keys(detail.data).length>15);assert.equal(detail.data.photoLicenseUrl,'https://creativecommons.org/licenses/by/4.0/');
   assert.equal(detail.data.time,'09:45');assert.equal(detail.data.estimatedCostAud,12.5);assert.equal(detail.data.lat,-27.45);assert.equal(detail.data.lon,153.05);
-  await p.reload({waitUntil:'load'});await p.getByRole('button',{name:'Day by day'}).click();await p.getByRole('button',{name:/Koalas, lookouts & city lights/}).click();
+  await p.reload({waitUntil:'load'});await p.getByRole('button',{name:'Day by day'}).click();await p.getByRole('button',{name:/Koalas & a city lookout/}).click();
   const reloaded=p.locator('.stop-item').filter({has:p.getByRole('heading',{name:/Coastal Rock Lookout/})});await reloaded.waitFor();
   assert.equal(await reloaded.getByRole('link',{name:'CC BY 4.0'}).getAttribute('href'),'https://creativecommons.org/licenses/by/4.0/');
   await desktop.close();
@@ -73,7 +73,7 @@ try{
   const phone=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true});await setup(phone);
   const m=await phone.newPage();m.on('pageerror',e=>errors.push(e.message));await m.goto(base,{waitUntil:'load'});await m.locator('#profile-heading').waitFor();
   await m.getByRole('button',{name:/Connection status/}).click();await m.getByText('Guide saved offline',{exact:true}).waitFor({timeout:90000});
-  const count=await m.evaluate(async()=>{const c=await caches.open('long-way-shell-v15');return (await c.keys()).filter(req=>new URL(req.url).pathname.startsWith('/places/')&&req.url.endsWith('.jpg')).length;});assert.equal(count,75);
+  const count=await m.evaluate(async()=>{const c=await caches.open('long-way-shell-v16');return (await c.keys()).filter(req=>new URL(req.url).pathname.startsWith('/places/')&&req.url.endsWith('.jpg')).length;});assert.equal(count,84);
   await m.getByRole('button',{name:'Close',exact:true}).click();
   // Seed a readable Wikimedia response (as a successful CORS image load would)
   // to test the actual worker's offline image-to-PDF path without provider access.
@@ -91,15 +91,15 @@ try{
   await m.waitForFunction(()=>{const heading=[...document.querySelectorAll('.stop-item h5')].find(node=>node.textContent==='Test New Lookout');const img=heading?.closest('.stop-item')?.querySelector('img');return img&&img.complete&&img.naturalWidth>0;});
   const familyDownload=await Promise.all([m.waitForEvent('download',{timeout:120000}),familyPhoto.getByRole('button',{name:'Place PDF'}).click()]);
   const familyPdf=(await readFile(await familyDownload[0].path())).toString('latin1');assert.equal((familyPdf.match(/\/Subtype \/Image/g)||[]).length,1);assert.match(familyPdf,/Test Photographer/);
-  await m.getByRole('button',{name:/The flexible way home/}).click();
-  const koala=m.locator('.stop-item').filter({has:m.getByRole('heading',{name:'Port Macquarie Koala Hospital · alternative',exact:true})});
-  assert.match(await koala.textContent(),/not the Koala Hospital/);assert.equal(await koala.locator('img').getAttribute('src'),'/places/plan2-09-koala.jpg');
+  await m.getByRole('button',{name:/Wildlife & an old friend/}).click();
+  const koala=m.locator('.stop-item').filter({has:m.getByRole('heading',{name:'Featherdale Sydney Wildlife Park',exact:true})});
+  assert.match(await koala.textContent(),/not Featherdale Wildlife Park/);assert.equal(await koala.locator('img').getAttribute('src'),'/places/phase5-10-featherdale.jpg');
   await koala.scrollIntoViewIfNeeded();await m.screenshot({path:'.arena/screenshots/photo-stop-mobile.png'});
   assert.deepEqual(await m.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]),[390,390]);
   const download=async(button,name)=>{const [d]=await Promise.all([m.waitForEvent('download',{timeout:120000}),button.click()]);const path=`.arena/pdf-review/browser-${name}.pdf`;await d.saveAs(path);return (await readFile(path)).toString('latin1');};
-  const placePdf=await download(koala.getByRole('button',{name:'Place PDF'}),'place');assert.equal((placePdf.match(/\/Subtype \/Image/g)||[]).length,1);assert.match(placePdf,/not the Koala Hospital/);
-  const dayPdf=await download(m.getByRole('button',{name:'Day PDF'}),'day');assert.equal((dayPdf.match(/\/Subtype \/Image/g)||[]).length,6);assert.match(dayPdf,/creativecommons\.org/);
-  const master=await download(m.getByRole('button',{name:'Master trip PDF'}),'master');assert.equal((master.match(/\/Subtype \/Image/g)||[]).length,76);assert.match(master,/not Yamanto Central/);assert.match(master,/Test New Lookout/);
+  const placePdf=await download(koala.getByRole('button',{name:'Place PDF'}),'place');assert.equal((placePdf.match(/\/Subtype \/Image/g)||[]).length,1);assert.match(placePdf,/not Featherdale Wildlife Park/);
+  const dayPdf=await download(m.getByRole('button',{name:'Day PDF'}),'day');assert.equal((dayPdf.match(/\/Subtype \/Image/g)||[]).length,4);assert.match(dayPdf,/creativecommons\.org/);
+  const master=await download(m.getByRole('button',{name:'Master trip PDF'}),'master');assert.equal((master.match(/\/Subtype \/Image/g)||[]).length,47);assert.match(master,/not Yamanto Central/);assert.match(master,/Test New Lookout/);
   await phone.close();assert.deepEqual(errors,[]);
-  console.log('Photo browser checks passed: labelled, attributed and expandable images; manual/Aggu opt-in; duplicate rejection; 75 offline baseline photos; cached family photo; offline place, day and master PDFs.');
+  console.log('Photo browser checks passed: labelled, attributed and expandable images; manual/Aggu opt-in; duplicate rejection; 84 retained offline stop-photo assets; cached family photo; offline place, day and master PDFs.');
 }finally{await browser.close();}

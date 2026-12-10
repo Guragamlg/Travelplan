@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
-import {days} from '../src/lib/trip';
+import {legacyDaysV2} from '../src/lib/trip-legacy-v2';
 
 const marker='longway-room-marker-v1';
 const setup=async()=>{
@@ -30,7 +30,7 @@ test('guarded v2-to-v3 photo refresh matches the full seed, is repeatable and pr
     assert.deepEqual((await db.query('select * from public.unrelated_sentinel')).rows,[{id:7,value:'untouched'}]);
     for(const room of ['one','two']){
       const rows=(await db.query<{day:unknown}>("select payload->'day' as day from public.aus_trip_itinerary where room_id=$1 and payload->>'kind'='base_day' order by id",[room])).rows;
-      assert.deepEqual(rows.map(row=>row.day),days);
+      assert.deepEqual(rows.map(row=>row.day),legacyDaysV2);
     }
   }finally{await db.close();}
 });
