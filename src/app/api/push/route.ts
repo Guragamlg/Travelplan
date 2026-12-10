@@ -44,19 +44,19 @@ export async function POST(request:Request){
       if(!Array.isArray(rows)||!validEvent(rows[0]?.payload)||rows[0].payload.id!==body.eventId||rows[0].payload.kind!==body.kind)return result({error:'Save the update before sending an alert.'},404);
       event=rows[0].payload;
     }
-    let alertEvent=event,batchCount=0,batchSender='';
+    let alertEvent=event,batchAlert=false,batchCount=0,batchSender='';
     if(event&&isAgguBatch(event)){
       const batch=decodeAgguBatch(event);
       if(!batch||!safeSharedEvent(event))return result({error:'Invalid coordinated update.'},400);
+      batchAlert=true;
       const requested=new Set(batch.notify);
-      if(!requested.size)return result({error:'No family alert was requested for this update.'},409);
       // Read only this key's room: a dependent batch must not alert while its
       // prerequisite is missing. Earlier offline arrivals cannot invalidate a
       // validated batch, but newer mutations may subsequently supersede it.
       const history=mergeEvents([], (await readRoomEvents(key)).filter(validEvent));
       if(!resolveAgguBatches(history,safeSharedEvent).batches.some(item=>item.event.id===event!.id&&item.accepted))return result({error:'Waiting for related family updates before sending this alert.'},409);
       const messages=batch.changes.filter(child=>requested.has(child.id)&&child.kind==='ping');
-      batchCount=messages.length;batchSender=batch.requestedBy;
+      batchCount=messages.length;batchSender=messages.length?batch.requestedBy:'';
       alertEvent=messages.length===1?messages[0] as TripEvent:null;
     }
     const testSub=test&&validPushSubscription(body.subscription)?body.subscription:null;
@@ -65,7 +65,7 @@ export async function POST(request:Request){
     if(test&&!rows.length)return result({error:'Enable family alerts first.'},400);
     const sender=alertEvent?.kind==='ping'&&typeof alertEvent.data.sender==='string'?alertEvent.data.sender.slice(0,60):batchSender;
     const title=test?'The Long Way · test':sender?`${sender} · The Long Way`:'The Long Way · family update';
-    const bodyText=test?'Family alerts are working on this device.':batchCount>1?`${batchCount} family messages. Open the guide for details.`:alertEvent?.kind==='ping'?String(alertEvent.data.message).slice(0,180):`Day ${alertEvent?.data.day}: the family updated the plan. Open the guide for details.`;
+    const bodyText=test?'Family alerts are working on this device.':batchAlert&&batchCount===0?'The family updated the trip. Open the guide for details.':batchCount>1?`${batchCount} family messages. Open the guide for details.`:alertEvent?.kind==='ping'?String(alertEvent.data.message).slice(0,180):`Day ${alertEvent?.data.day}: the family updated the plan. Open the guide for details.`;
     const payload=JSON.stringify({title,body:bodyText,path:'/',tag:event?.id||'family-alert-test'});
     let accepted=0,failed=0;
     // A small bound reduces fan-out and prevents arbitrary client-supplied endpoints.

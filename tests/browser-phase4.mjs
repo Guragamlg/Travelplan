@@ -81,6 +81,7 @@ try{
   assert.equal(await page.getByRole('button',{name:'Apply change',exact:true}).isDisabled(),true);await apply(page);
   await page.getByRole('button',{name:'Undo undo 3 coordinated trip changes'}).click();await page.getByText('REVIEW THE RESTORE',{exact:true}).waitFor();await apply(page);
   saved=await savedEvents(page);envelopes=saved.filter(event=>batch(event));assert.equal(envelopes.length,3);assert.ok(envelopes.every(event=>Object.keys(event.data).length<=8));
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('long-way-push-outbox-v1')||'[]').length),0,'batches made before joining must not queue room alerts');
 
   await ask(page,'Post a family note and notify the family');await page.getByText('REVIEW THE CHANGE',{exact:true}).waitFor();
   await page.getByText(/Connect to a family room before applying the requested alert/).waitFor();
