@@ -1,4 +1,1 @@
-.photo-work/options/base-3-3.jpg: 10 candidates
-.photo-work/options/plan2-14-pass.jpg: 10 candidates
-.photo-work/options/plan2-16-zoo.jpg: 10 candidates
-.photo-work/options/plan2-06-coffs.jpg: 10 candidates
+Checked 75/75 originals; 5 fields need review.

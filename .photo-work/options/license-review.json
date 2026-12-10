@@ -1,0 +1,66 @@
+{
+  "checked": 75,
+  "total": 75,
+  "findings": [
+    {
+      "id": "plan2-06-heatherbrae",
+      "title": "File:Nabiac Buildings - panoramio.jpg",
+      "expectedCredit": "Rob Freijs",
+      "artist": "Rob Freijs",
+      "specifiedAttribution": "Rob Freijs",
+      "expectedLicense": "CC BY-SA 3.0",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+      "restrictions": "",
+      "sha1Matches": true
+    },
+    {
+      "id": "plan2-07-darling",
+      "title": "File:Sydney (AU), Darling Harbour -- 2019 -- 3193-5.jpg",
+      "expectedCredit": "Dietmar Rabich",
+      "artist": "Dietmar Rabich",
+      "specifiedAttribution": "Dietmar Rabich",
+      "expectedLicense": "CC BY-SA 4.0",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+      "restrictions": "",
+      "sha1Matches": true
+    },
+    {
+      "id": "plan2-09-coffs",
+      "title": "File:Coffs Harbour Jetty - panoramio.jpg",
+      "expectedCredit": "Daniel Ainsworth",
+      "artist": "Daniel Ainsworth",
+      "specifiedAttribution": "Daniel Ainsworth",
+      "expectedLicense": "CC BY 3.0",
+      "license": "CC BY 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+      "restrictions": "",
+      "sha1Matches": true
+    },
+    {
+      "id": "plan2-11-seaworld",
+      "title": "File:Sea World (Australia) 01.jpg",
+      "expectedCredit": "Telluride",
+      "artist": "Telluride",
+      "specifiedAttribution": "TELLURIDE 749",
+      "expectedLicense": "CC BY-SA 3.0",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+      "restrictions": "",
+      "sha1Matches": true
+    },
+    {
+      "id": "plan2-19-tamborine",
+      "title": "File:Curtis Falls Mt. Tamborine - panoramio.jpg",
+      "expectedCredit": "Korkut Tas",
+      "artist": "Korkut Tas",
+      "specifiedAttribution": "Korkut Tas",
+      "expectedLicense": "CC BY-SA 3.0",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+      "restrictions": "",
+      "sha1Matches": true
+    }
+  ]
+}
