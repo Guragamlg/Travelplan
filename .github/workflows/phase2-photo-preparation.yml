@@ -1,0 +1,26 @@
+name: Prepare attributed place photos
+on:
+  push:
+    branches:
+      - 'arena/8cc50d84-travelplan'
+    paths:
+      - '.github/workflows/phase2-photo-preparation.yml'
+      - 'scripts/collect-place-photo-candidates.mjs'
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/collect-place-photo-candidates.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photo-candidates
+          path: .photo-candidates/
+          if-no-files-found: error
+          retention-days: 1

@@ -1,0 +1,10 @@
+import {mkdir,writeFile} from 'node:fs/promises';
+const headers={'User-Agent':'TheLongWayFamilyTrip/2.0 (photo attribution verification; https://github.com/Guragamlg/Travelplan)'};
+const api=new URL('https://commons.wikimedia.org/w/api.php');
+api.search=new URLSearchParams({action:'query',format:'json',titles:'File:Brisbane CBD seen from Mount Coot-tha Lookout, 2025, 01.jpg',prop:'imageinfo',iiprop:'url|mime|extmetadata',iiurlwidth:'900'}).toString();
+const result=await fetch(api,{headers,signal:AbortSignal.timeout(25000)});if(!result.ok)throw new Error(`Wikimedia API HTTP ${result.status}`);
+const info=Object.values((await result.json()).query.pages)[0].imageinfo[0];
+const picture=await fetch(info.thumburl,{headers,signal:AbortSignal.timeout(25000)});if(!picture.ok)throw new Error(`Wikimedia image HTTP ${picture.status}`);
+await mkdir('.photo-candidates',{recursive:true});await writeFile('.photo-candidates/example.jpg',Buffer.from(await picture.arrayBuffer()));
+await writeFile('.photo-candidates/example.json',JSON.stringify({url:info.thumburl,source:info.descriptionurl,artist:info.extmetadata.Artist?.value,license:info.extmetadata.LicenseShortName?.value},null,2));
+console.log('Fetched one Commons photo and attribution for transport verification.');
