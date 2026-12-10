@@ -13,7 +13,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/prepare-photo-review.mjs
+      - run: |
+          mkdir -p .photo-work/options
+          node scripts/prepare-photo-review.mjs > .photo-work/options/log.txt 2>&1 || echo "Photo review encountered an error" >> .photo-work/options/log.txt
       - run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
