@@ -20,12 +20,23 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: node scripts/download-attraction-photos.mjs
-      - name: Commit verified offline assets to this branch
+      - name: Acquire and audit
+        id: audit
+        continue-on-error: true
+        run: node scripts/download-attraction-photos.mjs > photo-acquisition-report.txt 2>&1
+      - name: Commit results to this branch
+        env:
+          AUDIT_OUTCOME: ${{ steps.audit.outcome }}
         run: |
-          git add public/attractions src/data/attractionPhotos.ts
-          if git diff --cached --quiet; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$AUDIT_OUTCOME" != success ]; then
+            git add photo-acquisition-report.txt
+            git commit -m "Report attraction photo acquisition failure"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+            exit 1
+          fi
+          git add public/attractions src/data/attractionPhotos.ts
+          if git diff --cached --quiet; then exit 0; fi
           git commit -m "Add audited attraction photo assets"
           git push origin "HEAD:${GITHUB_REF_NAME}"
