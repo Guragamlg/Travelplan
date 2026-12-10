@@ -1,0 +1,10 @@
+whitewater-world: original SHA-1 and attribution verified; 76701 bytes
+file:///home/runner/work/Travelplan/Travelplan/scripts/download-attraction-photos.mjs:29
+  if(bytes.length<2000||bytes.length>25_000_000||createHash('sha1').update(bytes).digest('hex')!==pick.sha1)throw new Error(`Original hash/size mismatch: ${pick.title}`);
+                                                                                                                  ^
+
+Error: Original hash/size mismatch: File:Tower 1, Wet'n'Wild Sydney- Bomborra and Tantrum (22610574164).jpg
+    at file:///home/runner/work/Travelplan/Travelplan/scripts/download-attraction-photos.mjs:29:115
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+
+Node.js v22.23.5
