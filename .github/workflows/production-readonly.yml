@@ -1,0 +1,24 @@
+name: Read-only production smoke
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Prepare a browser if one is not already installed
+        run: |
+          browser="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+          echo "CHROMIUM_PATH=$browser" >> "$GITHUB_ENV"
+          if [ -z "$browser" ]; then npm install --no-save --no-package-lock --ignore-scripts @sparticuz/chromium@138.0.2; fi
+      - name: Verify deployed photos, offline cache and attributed PDF
+        run: TRIP_VERIFY_LIVE=1 node tests/production-photo-browser.mjs
+      - name: Verify the deployed assistant without joining a family room
+        run: TRIP_VERIFY_LIVE=1 node tests/production-aggu-browser.mjs
