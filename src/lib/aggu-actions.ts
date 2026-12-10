@@ -2,6 +2,7 @@ import type { AgguToolCall } from './aggu-schema';
 import type { TripEvent } from './storage';
 import { allTripStops, type TripStop } from './trip-events';
 import { DAY_NOTE_TARGET, encodeStopChange, type StopChange, type StopPatch } from './trip-mutations';
+import { attractionsByName, linkedAttractionStops, optionalAttractionNote } from './attraction-guide';
 
 type Row={label:string;before?:string;after:string};
 export type ActionPlan={
@@ -40,11 +41,24 @@ export function prepareAgguAction(call:AgguToolCall,events:TripEvent[]):ActionPl
   if(call.name==='add_itinerary_stop'){
     // An omitted `free` is already interpreted as false. Leaving it out keeps a
     // fully detailed stop plus its reviewed photo and licence within the 15-field sync cap.
-    const a=call.args;const data:TripEvent['data']={day:a.dayNumber,name:a.title,note:a.notes||'Family-added stop.',category:a.category||'sight'};
-    if(a.time)data.time=a.time;if(a.address)data.address=a.address;if(a.coordinates){data.lat=a.coordinates.lat;data.lon=a.coordinates.lon;}if(a.estimatedCostAud!==undefined)data.estimatedCostAud=a.estimatedCostAud;
-    const rows:Row[]=[{label:'Day',after:`Day ${a.dayNumber}`},{label:'Stop',after:a.title},{label:'Category',after:a.category||'sight'}];
-    if(a.time)rows.push({label:'Time',after:a.time});if(a.notes)rows.push({label:'Note',after:a.notes});if(a.address)rows.push({label:'Address',after:a.address});
-    if(a.coordinates)rows.push({label:'Map pin',after:`${a.coordinates.lat.toFixed(5)}, ${a.coordinates.lon.toFixed(5)}`});
+    const a=call.args,candidates=attractionsByName(a.title),stops=allTripStops(events);
+    for(const candidate of candidates){
+      const linked=linkedAttractionStops(candidate,stops);
+      if(linked.length)throw new Error(`A related ${candidate.name} stop is already on day ${linked[0].day}. Open it or ask to move it instead of adding a duplicate.`);
+    }
+    if(candidates.length>1)throw new Error(`That name matches more than one attraction. Specify ${candidates.map(item=>item.name).join(' or ')} instead.`);
+    const attraction=candidates[0];
+    const note=attraction?optionalAttractionNote(a.notes||'Check dates, travel time and tickets.'):a.notes||'Family-added stop.';
+    const data:TripEvent['data']={day:a.dayNumber,name:attraction?.name||a.title,note,category:a.category||'sight'};
+    if(attraction)data.attractionId=attraction.id;
+    if(a.time)data.time=a.time;if(a.address)data.address=a.address;
+    const point=a.coordinates||(attraction?.coordinates?{lat:attraction.coordinates[0],lon:attraction.coordinates[1]}:undefined);
+    if(point){if(attraction){data.optionLat=point.lat;data.optionLon=point.lon;}else{data.lat=point.lat;data.lon=point.lon;}}
+    if(a.estimatedCostAud!==undefined)data.estimatedCostAud=a.estimatedCostAud;
+    const rows:Row[]=[{label:'Day',after:`Day ${a.dayNumber}`},{label:'Stop',after:attraction?.name||a.title},{label:'Category',after:a.category||'sight'}];
+    if(attraction)rows.push({label:'Planning status',after:'Optional attraction · not a reservation'});
+    if(a.time)rows.push({label:'Time',after:a.time});if(a.notes||attraction)rows.push({label:'Note',after:note});if(a.address)rows.push({label:'Address',after:a.address});
+    if(point)rows.push({label:'Map pin',after:`${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}${attraction&&!a.coordinates?' · approximate guide location':''}`});
     if(a.estimatedCostAud!==undefined)rows.push({label:'Estimated cost',after:`A$${a.estimatedCostAud.toFixed(2)}`});
     return {kind:'place',day:a.dayNumber,title:'Add a stop',rows,data,core:false};
   }

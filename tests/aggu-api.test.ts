@@ -60,6 +60,25 @@ test('semantic relevance and off-topic questions both reach Gemini with all 23 l
     assert.deepEqual(seen,['What are we doing on 21st december','What should I wear?','What about the following morning?','Solve my algebra homework']);
   }finally{globalThis.fetch=oldFetch;restore();}
 });
+test('hosted attraction questions include only relevant qualified research and source links',async()=>{
+  const restore=environment({GEMINI_API_KEY:'test-key'}),oldFetch=globalThis.fetch;let calls=0;
+  globalThis.fetch=async (_url,init)=>{
+    const sent=JSON.parse(String(init?.body)),context=currentContext(sent);calls++;
+    if(calls===1){
+      assert.match(sent.systemInstruction.parts[0].text,/static planning snapshot/);
+      assert.match(context.ticketResearch.notice,/10 December 2026/);assert.match(context.ticketResearch.notice,/not live prices/i);
+      assert.equal(context.ticketResearch.attractions.length,1);const result=context.ticketResearch.attractions[0];
+      assert.equal(result.name,'Sydney Action Park');assert.match(result.price,/from A\$74/);assert.match(result.ages,/not verified/);
+      assert.ok(result.sources.some((source:any)=>source.url==='https://sydneyactionpark.com.au/tickets/'));
+    }else assert.equal(context.ticketResearch,undefined,'unrelated questions must not send the whole ticket catalogue');
+    return answer('Please verify current tickets.');
+  };
+  try{
+    assert.equal((await (await call({...base,message:'How much is Sydney Action Park?'})).json()).provider,'Gemini');
+    assert.equal((await (await call({...base,message:'What should we pack?'})).json()).provider,'Gemini');
+    assert.equal(calls,2);
+  }finally{globalThis.fetch=oldFetch;restore();}
+});
 test('truncated assistant context keeps the Sunday rental warning without claiming a missing stop was removed',async()=>{
   const restore=environment({GEMINI_API_KEY:'test-key'}),oldFetch=globalThis.fetch;
   globalThis.fetch=async (_url,init)=>{

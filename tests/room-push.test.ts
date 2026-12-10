@@ -9,6 +9,7 @@ import {configuredVapid,validPushSubscription} from '../src/lib/push-server';
 import {resetDevelopmentLimits} from '../src/lib/api-security';
 import {rentalChecklists} from '../src/lib/checklists';
 import {makeEvent,validEvent} from '../src/lib/storage';
+import {attractionById,attractionEventData} from '../src/lib/attraction-guide';
 
 const keyA='a'.repeat(64),keyB='b'.repeat(64),serverSecret='c'.repeat(64);
 const vapid=webpush.generateVAPIDKeys();
@@ -81,6 +82,13 @@ test('room API verifies admin-provisioned markers, bounded updates and room isol
     assert.equal((await call({key:keyA,action:'write',events:[{...ping,data:{message:'overwrite'}}]})).body.inserted.length,0);
     assert.deepEqual((await call({key:keyA,action:'read'})).body.events,[ping]);
     assert.deepEqual((await call({key:keyB,action:'read'})).body.events,[]);
+    const optional={id:'shared-attraction-1',kind:'place',createdAt:'2026-12-01T00:00:01Z',data:attractionEventData(attractionById('sydney-action')!,8,'Optional; check opening times.')};
+    assert.equal((await call({key:keyA,action:'write',events:[optional]})).body.inserted.length,1);
+    const synced=(await call({key:keyA,action:'read'})).body.events;
+    assert.equal(synced.length,2);assert.deepEqual(synced.find((event:{id:string})=>event.id===ping.id),ping);
+    assert.deepEqual(synced.find((event:{id:string})=>event.id===optional.id),optional);
+    assert.deepEqual((await call({key:keyB,action:'read'})).body.events,[]);
+    assert.equal((await call({key:keyA,action:'write',events:[{...optional,id:'invalid-attraction-1',data:{...optional.data,attractionId:'../bad'}}]})).status,400);
     assert.equal((await call({key:keyA,action:'write',events:[{...ping,id:ROOM_MARKER_ID}]})).status,400);
     assert.equal((await call({key:keyA,action:'write',events:Array(101).fill(ping)})).status,400);
     assert.equal((await call({key:keyA,action:'write',events:[{...ping,data:{message:''}}]})).status,400);

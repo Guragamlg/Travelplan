@@ -7,6 +7,8 @@ export type Place = {
   coordinates?: [number, number]; time?: string; address?: string; estimatedCostAud?: number;
   photoUrl?: string; photoSource?: string; photoCredit?: string; photoLicense?: string;
   photoAlt?: string; photoCaption?: string; photoHash?: string; photoLicenseUrl?: string;
+  /** Stable catalogue identity for an optional family-added attraction. */
+  attractionId?: string;
   /** Alternative choices are shown as pins, but not connected as a mandatory route. */
   routeOption?: boolean;
 };

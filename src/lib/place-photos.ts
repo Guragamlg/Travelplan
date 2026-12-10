@@ -1,5 +1,7 @@
 import type { Day, Place } from './trip';
 import { placePhotos } from '../data/placePhotos';
+import { attractionPhotos } from '../data/attractionPhotos';
+import { attractionById, attractionPhoto } from './attraction-guide';
 import { photoIdentityKeys } from './photo-identity';
 
 type PhotoInfo = {name:string; caption:string; alt:string};
@@ -42,6 +44,11 @@ function sourceTitle(source:string):string {
 export function placePhoto(_day:Day,place:Place):ResolvedPlacePhoto|null {
   const built=place.id?placePhotos[place.id]:undefined;
   if(built)return place.name===built.stopName?built:null;
+  // Only the six independent catalogue photos are attached to new stops.
+  // Representative photos borrowed from existing stops remain in the guide,
+  // avoiding silent reuse of another stop's image in the plan or PDFs.
+  const attraction=place.attractionId?attractionById(place.attractionId):undefined;
+  if(attraction&&place.name===attraction.name&&attraction.photo.type==='attraction')return attractionPhoto(attraction);
   if(!place.photoUrl||!place.photoSource||!place.photoCredit||!place.photoLicense)return null;
   return {url:place.photoUrl,source:place.photoSource,credit:place.photoCredit,license:place.photoLicense,
     licenseUrl:place.photoLicenseUrl||licenseLink(place.photoLicense),sha1:place.photoHash,alt:place.photoAlt||`Suggested photo: ${sourceTitle(place.photoSource)}`,
@@ -50,7 +57,7 @@ export function placePhoto(_day:Day,place:Place):ResolvedPlacePhoto|null {
 /** All visible stop identities are sent as exclusions, not just the current day.
  * This also catches different thumbnail sizes of the same Commons file. */
 export function usedPhotoKeys(stops:ReadonlyArray<Place>):string[]{
-  const keys=new Set<string>(Object.values(placePhotos).flatMap(photoIdentityKeys));
+  const keys=new Set<string>([...Object.values(placePhotos),...Object.values(attractionPhotos)].flatMap(photoIdentityKeys));
   for(const stop of stops){
     const built=stop.id?placePhotos[stop.id]:undefined;
     const info=built&&stop.name===built.stopName?built:stop.photoUrl?{url:stop.photoUrl,source:stop.photoSource,sha1:stop.photoHash}:null;

@@ -114,6 +114,36 @@ try{
   await pb.getByText('Offline family update',{exact:true}).waitFor({timeout:20000});await pb.waitForTimeout(500);
   assert.equal(notify.length,before,'imported updates do not generate new alerts');
 
+  // An offline catalogue addition and its compensating removal reconcile in a
+  // mocked room without creating a booking or an expense on either phone.
+  await a.setOffline(true);await pa.getByRole('button',{name:'Explore',exact:true}).click();
+  await pa.getByRole('button',{name:'View Sydney Action Park details'}).click();
+  let attraction=pa.getByRole('dialog',{name:'Sydney Action Park'});
+  await attraction.getByRole('button',{name:'Add optional stop'}).click();
+  await attraction.getByRole('button',{name:'Save optional stop'}).click();
+  await attraction.getByText(/Optional stop saved on day 8/).waitFor();
+  assert.equal([...events.values()].some(event=>event.data.attractionId==='sydney-action'),false);
+  const attractionWritten=pa.waitForResponse(response=>response.url().endsWith('/api/room')&&response.request().method()==='POST'&&response.ok()&&response.request().postDataJSON().action==='write'&&response.request().postDataJSON().events?.some(event=>event.data.attractionId==='sydney-action'),{timeout:30000});
+  await a.setOffline(false);await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));await attractionWritten;
+  const sharedAttraction=[...events.values()].find(event=>event.data.attractionId==='sydney-action');
+  assert.ok(sharedAttraction);assert.equal(sharedAttraction.kind,'place');assert.equal(sharedAttraction.data.day,8);
+  assert.equal(sharedAttraction.data.lat,undefined);assert.equal(sharedAttraction.data.lon,undefined);
+  assert.equal(typeof sharedAttraction.data.optionLat,'number');assert.equal(typeof sharedAttraction.data.optionLon,'number');
+  await pb.getByRole('button',{name:'Explore',exact:true}).click();await pb.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await pb.getByRole('button',{name:'View Sydney Action Park details'}).click();attraction=pb.getByRole('dialog',{name:'Sydney Action Park'});
+  await attraction.getByText(/A related stop is already here/).waitFor({timeout:30000});
+  assert.match(await attraction.locator('.hub-plan-row').textContent(),/Day 8/);
+  assert.equal(await attraction.getByRole('button',{name:'Add optional stop'}).count(),0);
+  await attraction.getByRole('button',{name:'Remove'}).click();
+  const removed=pb.waitForResponse(response=>response.url().endsWith('/api/room')&&response.request().method()==='POST'&&response.ok()&&response.request().postDataJSON().action==='write'&&response.request().postDataJSON().events?.some(event=>event.kind==='note'&&event.data.note.includes(sharedAttraction.id)),{timeout:30000});
+  await attraction.getByRole('button',{name:'Yes, remove stop'}).click();await removed;
+  await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await pa.getByRole('dialog',{name:'Sydney Action Park'}).getByRole('button',{name:'Add optional stop'}).waitFor({timeout:30000});
+  assert.ok(events.has(sharedAttraction.id),'the original immutable event remains in history');
+  assert.equal([...events.values()].filter(event=>event.kind==='expense').length,0);
+  await pa.getByRole('dialog',{name:'Sydney Action Park'}).getByRole('button',{name:'Close'}).click();
+  await pb.getByRole('dialog',{name:'Sydney Action Park'}).getByRole('button',{name:'Close'}).click();
+
   // Exercise the maximum-detail photo event through two separate room clients.
   await pa.getByRole('button',{name:'Open Aggu’s AI'}).click();await pa.getByLabel('Ask Aggu’s AI').fill('Add Cloud detailed lookout to day 3');await pa.getByRole('button',{name:'Send message'}).click();
   const check=pa.getByLabel('This image matches; use it for this stop.');await check.waitFor();await check.check();
@@ -161,7 +191,13 @@ try{
   await pa.getByRole('button',{name:'Close',exact:true}).click();
 
   // Two tabs share an outbox; Web Locks avoid simultaneous duplicate sends.
-  const second=await open(a,'Guragam');await ping(pa,'Two tabs, one alert');await second.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  const second=await open(a,'Guragam');
+  const alerted=a.waitForEvent('response',{predicate:response=>{
+    if(!response.url().endsWith('/api/push')||response.request().method()!=='POST'||!response.ok())return false;
+    const body=response.request().postDataJSON(),latest=[...events.values()].find(event=>event.data.message==='Two tabs, one alert');
+    return body.action==='notify'&&latest&&body.eventId===latest.id;
+  },timeout:20000});
+  await ping(pa,'Two tabs, one alert');await second.evaluate(()=>window.dispatchEvent(new Event('focus')));await alerted;
   await pa.waitForFunction(()=>JSON.parse(localStorage.getItem('long-way-push-outbox-v1')||'[]').length===0,null,{timeout:20000});
   const latest=[...events.values()].find(event=>event.data.message==='Two tabs, one alert');assert.ok(latest);
   assert.equal(notify.filter(id=>id===latest.id).length,1);
@@ -172,5 +208,5 @@ try{
   assert.equal(await pb.getByLabel('Private home base address').inputValue(),'');
   assert.equal(await pb.getByLabel('Private Sydney Airbnb address').inputValue(),'');
   assert.deepEqual(errors,[]);
-  console.log('Mocked two-phone cloud test passed: private join, 15-field photo sync, offline assistant updates, move/undo reconciliation, push retry, no import echo and cross-tab deduplication.');
+  console.log('Mocked two-phone cloud test passed: private join, offline attraction add/removal, 15-field photo sync, assistant updates, move/undo reconciliation, push retry, no import echo and cross-tab deduplication.');
 }finally{await a.close();await b.close();await browser.close();}

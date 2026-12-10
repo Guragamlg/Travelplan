@@ -10,6 +10,7 @@ import { localAggu } from '@/lib/aggu-local';
 import { parseAgguTool, toolMatchesUserIntent, type AgguToolCall } from '@/lib/aggu-schema';
 import { prepareAgguAction, type ActionPlan } from '@/lib/aggu-actions';
 import { safeSharedEvent } from '@/lib/validate-shared-event';
+import { attractionsByName } from '@/lib/attraction-guide';
 import {findPlacePhoto,photoAlreadyUsed,photoEventFields} from '@/lib/place-photo-client';
 import type {ResolvedPlacePhoto} from '@/lib/place-photos';
 import {PhotoAttribution} from './PlacePhoto';
@@ -47,8 +48,10 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
   const say=(role:'assistant'|'user',text:string,provider?:string,search?:Message['search'])=>setMessages(items=>[...items,{id:++counter.current,role,text,provider,search}]);
   const prepare=async(call:AgguToolCall,run:number)=>{
     let candidate=call,locationMessage:string|undefined,suggested:Pending['suggested'];
-    const image=call.name==='add_itinerary_stop'&&online?findPlacePhoto(call.args.title,days[call.args.dayNumber-1].location,projected).catch(()=>null):null;
-    if(call.name==='add_itinerary_stop'&&!call.args.coordinates){
+    const candidates=call.name==='add_itinerary_stop'?attractionsByName(call.args.title):[];
+    const attraction=candidates.length===1?candidates[0]:undefined;
+    const image=call.name==='add_itinerary_stop'&&!candidates.length&&online?findPlacePhoto(call.args.title,days[call.args.dayNumber-1].location,projected).catch(()=>null):null;
+    if(call.name==='add_itinerary_stop'&&!call.args.coordinates&&!candidates.length){
       locationMessage=online?'No reliable map pin was found. You can still add this stop without one.':'Offline: add the stop now; a map pin can be added later.';
       if(online&&call.args.title.length>=2)try{
         const term=`${call.args.title}, ${days[call.args.dayNumber-1].location}`.slice(0,100);
@@ -60,7 +63,8 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
       }catch{/* A missing online lookup never prevents an offline-first edit. */}
     }
     const photo=image?await image:null;
-    const photoMessage=call.name==='add_itinerary_stop'&&!photo?(online?'No distinct verified photo was found; this stop will show Photo unavailable.':'Offline: this stop will show Photo unavailable.') : undefined;
+    const photoMessage=attraction?(attraction.photo.type==='attraction'?'The guide’s attributed local photograph will accompany this optional stop.':'The guide uses a representative from another stop; the added stop will show Photo unavailable rather than reuse it.'):
+      call.name==='add_itinerary_stop'&&!photo?(online?'No distinct verified photo was found; this stop will show Photo unavailable.':'Offline: this stop will show Photo unavailable.') : undefined;
     if(run!==version.current)return;
     try{setPending({call:candidate,plan:prepareAgguAction(candidate,events),suggested,locationMessage,photo:photo||undefined,usePhoto:false,photoMessage});setConfirmCore(false);setNotice('');}
     catch(error){say('assistant',error instanceof Error?error.message:'I couldn’t prepare that change.');}
@@ -140,7 +144,8 @@ export function AgguAssistant({open,onOpen,onClose,selectedDay,onDay,onSync}:{op
       }
       if(!safeData(kind,data))throw new Error('That change cannot be shared safely. Shorten or revise the details.');
       const expectedStop=plan.targetId&&plan.expectedRevision?{id:plan.targetId,revision:plan.expectedRevision}:undefined;
-      const event=addEvent(kind,data,plan.expectedRevision,expectedStop),targetId=plan.targetId||event.id;
+      const uniqueAttractionId=kind==='place'&&typeof data.attractionId==='string'?data.attractionId:undefined;
+      const event=addEvent(kind,data,plan.expectedRevision,expectedStop,uniqueAttractionId),targetId=plan.targetId||event.id;
       setLastUndo({kind:plan.kind,targetId,eventId:event.id,day:plan.day,label:plan.title});
       setPending(null);setNotice(`${plan.title} saved on this device. ${cloud.room?'Family sync will share it when connected.':'Join the family room or share a QR to sync it.'}`);
       say('assistant',`${plan.title} saved. The itinerary, map and export use the updated plan.`,'saved locally');
