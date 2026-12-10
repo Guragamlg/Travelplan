@@ -11,7 +11,7 @@ for(const group of groups){
     const response=await fetch(candidate.url,{headers:{'User-Agent':'TheLongWayFamilyTrip/2.0 (photograph review; https://github.com/Guragamlg/Travelplan)'},signal:AbortSignal.timeout(45000)});
     if(!response.ok)throw new Error(`${group} ${i}: HTTP ${response.status}`);
     const path=`/tmp/photo-${group}-${i}.jpg`,result=spawnSync('convert',['-','-auto-orient','-thumbnail','320x210','-strip','-quality','70',path],{input:Buffer.from(await response.arrayBuffer())});
-    if(result.status!==0)throw new Error(`${group} ${i}: convert failed`);files.push({path,index:i});
+    if(result.status!==0)throw new Error(`${group} ${i}: convert failed: ${result.error||result.stderr}`);files.push({path,index:i});
   }
   const args=files.flatMap(file=>['-label',String(file.index),file.path]);
   const out=`.photo-work/options/${group}.jpg`;

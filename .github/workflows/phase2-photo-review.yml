@@ -13,6 +13,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install image tools if needed
+        run: command -v convert || (sudo apt-get update && sudo apt-get install -y imagemagick fonts-dejavu-core)
       - run: |
           mkdir -p .photo-work/options
           node scripts/prepare-photo-review.mjs > .photo-work/options/log.txt 2>&1 || echo "Photo review encountered an error" >> .photo-work/options/log.txt
