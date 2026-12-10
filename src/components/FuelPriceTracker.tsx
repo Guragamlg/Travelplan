@@ -25,6 +25,6 @@ export function FuelPriceTracker(){
       <label>95 RON · cents/L<input type="number" inputMode="decimal" min="0.1" max="999.9" step="0.1" value={p95} onChange={event=>{setP95(event.target.value);setStatus('');}} placeholder="e.g. 209.9"/></label></div>
     <label className="fuel-station">Station or area (optional)<input value={station} maxLength={80} onChange={event=>{setStation(event.target.value);setStatus('');}} placeholder="Where were these prices?"/></label>
     <button type="button" className="small-add" onClick={save}><Check size={14}/> Save fuel prices on this device</button><p className="fuel-price-status" role="status">{status}</p>
-    <p>Compare prices, but only fill with a grade approved on this RAV4’s fuel-door label or in its manual.</p>
+    <p>Compare prices, but only fill with a grade approved on the actual vehicle’s fuel-door label or in its manual.</p>
   </section>;
 }

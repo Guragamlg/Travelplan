@@ -53,7 +53,7 @@ test('the catalogue links real baseline identities, attributed images and HTTPS 
   const urls=JSON.parse(manifest.slice(manifest.indexOf(' = ')+3).trim().replace(/;$/,''));
   assert.deepEqual(new Set(urls),new Set(Object.values(attractionPhotos).map(photo=>photo.localUrl)));
   const sw=await readFile('public/sw.js','utf8'),pwa=await readFile('src/lib/pwa.ts','utf8');
-  assert.match(sw,/long-way-shell-v14/);assert.match(pwa,/long-way-shell-v14/);
+  assert.match(sw,/long-way-shell-v15/);assert.match(pwa,/long-way-shell-v15/);
   assert.match(sw,/\/attractions\/manifest\.js/);assert.match(sw,/\.\.\.ATTRACTION_PHOTOS/);
 });
 

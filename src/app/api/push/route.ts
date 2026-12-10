@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
 import webpush from 'web-push';
-import { hashText, EVENT_TABLES, roomExists, roomParams, roomRequest } from '@/lib/room-server';
+import { hashText, EVENT_TABLES, readRoomEvents, roomExists, roomParams, roomRequest } from '@/lib/room-server';
 import { configuredVapid, validPushSubscription } from '@/lib/push-server';
 import { ApiInputError, apiError, enforceRateLimit, readBoundedJson } from '@/lib/api-security';
 import { validRoomKey } from '@/lib/room-key';
-import { validEvent, type TripEvent } from '@/lib/storage';
+import { mergeEvents, validEvent, type TripEvent } from '@/lib/storage';
+import { decodeAgguBatch, isAgguBatch, resolveAgguBatches } from '@/lib/aggu-batch';
+import { safeSharedEvent } from '@/lib/validate-shared-event';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -39,16 +41,31 @@ export async function POST(request:Request){
       const table=EVENT_TABLES[body.kind as 'ping'|'place'|'note'];
       const response=await roomRequest(key,table,roomParams(key,{select:'payload',id:`eq.${body.eventId}`,limit:'1'}));
       const rows:unknown=await response.json();
-      if(!Array.isArray(rows)||!validEvent(rows[0]?.payload))return result({error:'Save the update before sending an alert.'},404);
+      if(!Array.isArray(rows)||!validEvent(rows[0]?.payload)||rows[0].payload.id!==body.eventId||rows[0].payload.kind!==body.kind)return result({error:'Save the update before sending an alert.'},404);
       event=rows[0].payload;
+    }
+    let alertEvent=event,batchCount=0,batchSender='';
+    if(event&&isAgguBatch(event)){
+      const batch=decodeAgguBatch(event);
+      if(!batch||!safeSharedEvent(event))return result({error:'Invalid coordinated update.'},400);
+      const requested=new Set(batch.notify);
+      if(!requested.size)return result({error:'No family alert was requested for this update.'},409);
+      // Read only this key's room: a dependent batch must not alert while its
+      // prerequisite is missing. Earlier offline arrivals cannot invalidate a
+      // validated batch, but newer mutations may subsequently supersede it.
+      const history=mergeEvents([], (await readRoomEvents(key)).filter(validEvent));
+      if(!resolveAgguBatches(history,safeSharedEvent).batches.some(item=>item.event.id===event!.id&&item.accepted))return result({error:'Waiting for related family updates before sending this alert.'},409);
+      const messages=batch.changes.filter(child=>requested.has(child.id)&&child.kind==='ping');
+      batchCount=messages.length;batchSender=batch.requestedBy;
+      alertEvent=messages.length===1?messages[0] as TripEvent:null;
     }
     const testSub=test&&validPushSubscription(body.subscription)?body.subscription:null;
     const params=roomParams(key,{select:'id,payload',limit:'50',...(testSub?{id:`eq.${hashText(testSub.endpoint)}`}:{})});
     const response=await roomRequest(key,'aus_trip_push_subscriptions',params);const rows:unknown=await response.json();if(!Array.isArray(rows))throw new Error('Invalid subscriptions.');
     if(test&&!rows.length)return result({error:'Enable family alerts first.'},400);
-    const sender=event?.kind==='ping'&&typeof event.data.sender==='string'?event.data.sender.slice(0,60):'';
+    const sender=alertEvent?.kind==='ping'&&typeof alertEvent.data.sender==='string'?alertEvent.data.sender.slice(0,60):batchSender;
     const title=test?'The Long Way · test':sender?`${sender} · The Long Way`:'The Long Way · family update';
-    const bodyText=test?'Family alerts are working on this device.':event?.kind==='ping'?String(event.data.message).slice(0,180):`Day ${event?.data.day}: the family updated the plan. Open the guide for details.`;
+    const bodyText=test?'Family alerts are working on this device.':batchCount>1?`${batchCount} family messages. Open the guide for details.`:alertEvent?.kind==='ping'?String(alertEvent.data.message).slice(0,180):`Day ${alertEvent?.data.day}: the family updated the plan. Open the guide for details.`;
     const payload=JSON.stringify({title,body:bodyText,path:'/',tag:event?.id||'family-alert-test'});
     let accepted=0,failed=0;
     // A small bound reduces fan-out and prevents arbitrary client-supplied endpoints.

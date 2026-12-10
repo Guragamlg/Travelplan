@@ -69,7 +69,7 @@ try{
   await context.setOffline(true);await page.reload({waitUntil:'domcontentloaded'});await page.getByRole('button',{name:'Route',exact:true}).click();
   await page.getByRole('button',{name:'View Blue Mountains'}).click();
   await page.locator('.maplibregl-canvas').waitFor({timeout:30000});
-  await page.waitForTimeout(1000);assert.equal(await page.getByText(/Some detailed map resources are unavailable/).count(),0);
+  await page.waitForTimeout(1000);assert.equal(await page.getByText(/Some map resources are unavailable/).count(),0);
   await page.getByRole('button',{name:'View Ipswich & Brisbane'}).click();
   await page.locator('.maplibregl-canvas').waitFor({timeout:30000});
   await page.waitForFunction(()=>document.querySelector('.maplibregl-canvas')?.width>0);
@@ -81,7 +81,7 @@ try{
   await page.locator('.maplibregl-canvas').waitFor({timeout:30000});
   await page.waitForTimeout(1200);
   assert.ok((await page.locator('.map-canvas').screenshot()).length>1000,'light renderer produces visible pixels');
-  assert.equal(await page.getByText(/Some detailed map resources are unavailable/).count(),0);
+  assert.equal(await page.getByText(/Some map resources are unavailable/).count(),0);
   const fromWorker=await page.evaluate(async name=>{
     const params=new URLSearchParams({path:'/styles/dark',cache:name});const response=await fetch(`/api/map-resource?${params}`);return response.json();
   },downloaded.brisbane);
@@ -97,7 +97,7 @@ try{
     const response=await fetch(`/api/map-resource?${params}`);return response.status;
   },downloaded.brisbane);
   assert.equal(missing,404,'missing snapshot resources must not fall back to the live provider');
-  assert.equal(await page.getByText(/Some detailed map resources are unavailable/).count(),0);
+  assert.equal(await page.getByText(/Some map resources are unavailable/).count(),0);
   // Select a day whose first pin is in the saved area. The renderer centers on
   // that pin; its popup should show the same offline image and attribution.
   await page.locator('.map-side-card select').selectOption('3');

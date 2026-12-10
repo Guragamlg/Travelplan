@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { ApiInputError, apiError, enforceRateLimit, readBoundedJson } from '@/lib/api-security';
 import { agguRequestSchema, askProviders, issueAgguSession, providerDiagnostic, validAgguSession, type ProviderIssue } from '@/lib/aggu-server';
 import { parseOverride } from '@/lib/aggu-guard';
+import { PRIVATE_LOGISTICS_NOTICE, privateLogisticsRequest } from '@/lib/logistics-privacy';
 
 export const dynamic='force-dynamic';
 export const maxDuration=30;
@@ -18,9 +19,14 @@ export async function POST(request:Request){
   const override=command.unlock||Boolean(input.override&&token);
   if(command.unlock&&!command.rest)return response({reply:'Override is active for this session. Ask your question, or re-lock the guardrail to return to trip-only mode.',session:token,override:true,provider:'mode switch'});
   const message=command.unlock?command.rest:input.message;
+  if(privateLogisticsRequest(message,input.history.filter(item=>item.role==='user').map(item=>item.text)))
+    return response({reply:PRIVATE_LOGISTICS_NOTICE,override,session:token,provider:'device-only'});
+  // A legacy client may include an earlier private message in its transcript.
+  // Never forward those entries to a hosted provider on a later turn either.
+  const history=input.history.filter(item=>!privateLogisticsRequest(item.text));
   try{
     const issues:ProviderIssue[]=[];
-    const result=await askProviders({...input,message,override},issue=>issues.push(issue));
+    const result=await askProviders({...input,message,history,override},issue=>issues.push(issue));
     if(!result)return response({unavailable:true,...providerDiagnostic(issues),override,session:token,provider:'local'});
     return response({...result,override,session:token});
   }catch{

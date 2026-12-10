@@ -8,6 +8,6 @@ export function RentalChecklist({day}:{day:number}){
   const count=list.items.filter(item=>checklistState(events,list.id,item)).length;
   return <section className="rental-checklist"><div className="rental-heading"><div><Label>THE PRACTICAL BITS · {count}/{list.items.length}</Label><h4>{list.title}</h4></div><CheckSquare size={20}/></div>
     {list.items.map(item=><label key={item}><input type="checkbox" checked={checklistState(events,list.id,item)} onChange={event=>addEvent('checklist',{list:list.id,item,done:event.target.checked})}/><span>{item}</span></label>)}
-    <p>Saved locally first and shared with family through room sync or QR.</p>
+    <p>This checklist follows the original rental dates. Confirm your current booking if the plan has changed. Ticks save locally first and can be shared through room sync or QR.</p>
   </section>;
 }

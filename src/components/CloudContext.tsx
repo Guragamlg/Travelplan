@@ -1,7 +1,9 @@
 'use client';
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { bindCloudRoom, loadCloudRoomBinding, validEvent, type TripEvent } from '@/lib/storage';
+import { bindCloudRoom, loadCloudRoomBinding, mergeEvents, validEvent, type TripEvent } from '@/lib/storage';
+import { decodeAgguBatch, isAgguBatch } from '@/lib/aggu-batch';
+import { safeSharedEvent } from '@/lib/validate-shared-event';
 import { normalizeRoomKey, roomBroadcastTopic, roomFingerprint, validRoomKey } from '@/lib/room-key';
 import { useTrip } from './TripContext';
 
@@ -56,6 +58,9 @@ export function CloudProvider({children}:{children:React.ReactNode}) {
     const created=(event:Event)=>{
       const value=(event as CustomEvent).detail, current=connectedRef.current;
       if(!current||!validEvent(value)||!['ping','place','note'].includes(value.kind))return;
+      // Only explicitly requested, fully validated batch alerts are queued.
+      // Ordinary batch edits and imports never create a family notification.
+      if(isAgguBatch(value)&&(!safeSharedEvent(value)||!decodeAgguBatch(value)?.notify.length))return;
       const enqueue=()=>{const pending=readOutbox();if(!pending.some(item=>item.room===current.room&&item.id===value.id))writeOutbox([...pending,{room:current.room,id:value.id}]);};
       // Serialize producers with the sender so two tabs cannot overwrite each
       // other's localStorage outbox updates. Push remains best-effort on older browsers.
@@ -82,8 +87,11 @@ export function CloudProvider({children}:{children:React.ReactNode}) {
         if(!Array.isArray(incoming.events))throw new Error('Invalid family sync response.');
         const validated=incoming.events.filter(validEvent) as TripEvent[];
         if(validated.length)importRef.current(validated);
+        // Incorporate the just-read history immediately; React may not have
+        // rendered the imported events before the outbox is evaluated.
+        const combined=mergeEvents(eventsRef.current,validated);
         const remote=new Set(validated.map(item=>item.id));
-        const missing=eventsRef.current.filter(event=>!remote.has(event.id));let inserted=0;
+        const missing=combined.filter(event=>!remote.has(event.id));let inserted=0;
         for(let from=0;active&&from<missing.length;from+=100){
           const result=await roomCall(roomKey,'write',{events:missing.slice(from,from+100)});
           inserted+=Array.isArray(result.inserted)?result.inserted.length:0;
@@ -95,7 +103,11 @@ export function CloudProvider({children}:{children:React.ReactNode}) {
           const pending=readOutbox().filter(item=>item.room===room);
           for(const item of pending){
             if(!active)break;
-            const event=eventsRef.current.find(value=>value.id===item.id);if(!event)continue;
+            const event=combined.find(value=>value.id===item.id);if(!event)continue;
+            if(isAgguBatch(event)&&(!safeSharedEvent(event)||!decodeAgguBatch(event)?.notify.length)){
+              // Do not retry stale or malformed entries from older builds.
+              writeOutbox(readOutbox().filter(x=>!(x.room===room&&x.id===item.id)));continue;
+            }
             try{
               const response=await fetch('/api/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:roomKey,action:'notify',eventId:event.id,kind:event.kind})});
               if(response.ok)writeOutbox(readOutbox().filter(x=>!(x.room===room&&x.id===item.id)));

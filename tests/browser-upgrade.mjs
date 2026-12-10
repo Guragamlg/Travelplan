@@ -49,7 +49,7 @@ async function context(profile,options={}){
   await page.locator('#profile-heading').waitFor();return {c,page};
 }
 async function ask(page,text){const input=page.getByLabel('Ask Aggu’s AI');await input.fill(text);await page.getByRole('button',{name:'Send message'}).click();}
-async function apply(page){await page.getByRole('button',{name:'Apply change'}).waitFor();await page.getByRole('button',{name:'Apply change'}).click();await page.getByText(/saved on this device\./i).last().waitFor();}
+async function apply(page){const button=page.getByRole('button',{name:'Apply change',exact:true});await button.waitFor();const confirm=page.getByLabel(/I reviewed the core, destructive or multiple changes/);if(await confirm.count()&&!await confirm.isChecked())await confirm.check();await button.click();await button.waitFor({state:'hidden'});await page.getByText(/saved on this device\./i).last().waitFor();}
 async function switchProfile(page,name){await page.getByRole('button',{name:'Settings: switch profile and preferences'}).click();await page.getByRole('button',{name:/Switch profile/}).click();await page.locator('.profile-picker').getByRole('button',{name:new RegExp(name)}).click();await page.getByRole('button',{name:'Close',exact:true}).click();}
 try{
   const {c,page}=await context('dad',{viewport:{width:1440,height:900},geolocation:{latitude:-27.474321,longitude:153.023456},permissions:['geolocation']});
@@ -59,6 +59,7 @@ try{
   await page.getByLabel('91 RON · cents/L').fill('189.9');await page.getByLabel('95 RON · cents/L').fill('209.9');
   await page.getByLabel('Station or area (optional)').fill('Example station');await page.getByRole('button',{name:'Save fuel prices on this device'}).click();
   await page.locator('.fuel-price-status').getByText(/Saved on this device/).waitFor();await page.reload({waitUntil:'load'});
+  await page.waitForFunction(()=>document.querySelector('.fuel-price-inputs input')?.value==='189.9');
   assert.equal(await page.getByLabel('91 RON · cents/L').inputValue(),'189.9');assert.equal(await page.getByLabel('95 RON · cents/L').inputValue(),'209.9');
   await page.screenshot({path:'.arena/screenshots/dad-desktop.png',fullPage:true});
   await page.getByRole('button',{name:'Use my location'}).click();await page.getByText(/Approximate location selected/).waitFor();
@@ -80,10 +81,10 @@ try{
   await ask(page,'Remove "Removed detour" on day 3');await page.getByText('REVIEW THE CHANGE').waitFor();await apply(page);
   await ask(page,'Move "Test family lookout" to day 4');await page.getByText('REVIEW THE CHANGE').waitFor();await apply(page);
   await ask(page,'Update "Test family lookout" note to "Bring binoculars" on day 4');await page.getByText('REVIEW THE CHANGE').waitFor();await apply(page);
-  await page.getByRole('button',{name:'Undo update stop'}).click();await page.getByText(/Update stop undone/).first().waitFor();
+  await page.getByRole('button',{name:'Undo update stop'}).click();await page.getByText('REVIEW THE RESTORE',{exact:true}).waitFor();await apply(page);await page.getByText(/Undo Update stop saved on this device/).first().waitFor();
   await ask(page,'Log expense $12.50 for "Parking" on day 4');await page.getByText('REVIEW THE CHANGE').waitFor();await apply(page);
   await ask(page,'Add note "Meet at the gate" to day 4');await page.getByText('REVIEW THE CHANGE').waitFor();await apply(page);
-  await ask(page,'Remove "Hertz Ipswich Downtown" on day 3');await page.getByText('REVIEW THE CHANGE').waitFor();assert.equal(await page.getByRole('button',{name:'Apply change'}).isDisabled(),true);await page.getByLabel(/I understand this is a core/).check();await apply(page);await page.getByRole('button',{name:'Undo remove stop'}).click();
+  await ask(page,'Remove "Hertz Ipswich Downtown" on day 3');await page.getByText('REVIEW THE CHANGE').waitFor();assert.equal(await page.getByRole('button',{name:'Apply change'}).isDisabled(),true);await page.getByLabel(/I reviewed the core, destructive or multiple changes/).check();await apply(page);await page.getByRole('button',{name:'Undo remove stop'}).click();await page.getByText('REVIEW THE RESTORE',{exact:true}).waitFor();await apply(page);
   await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.getByRole('button',{name:'Day by day',exact:true}).click();await page.getByRole('button',{name:/Brisbane for fifty cents/}).click();
   await page.getByRole('heading',{name:'Test family lookout'}).waitFor();await page.getByText('Meet at the gate',{exact:true}).waitFor();

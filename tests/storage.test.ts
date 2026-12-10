@@ -1,7 +1,8 @@
 import test, {beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import { IDBFactory } from 'fake-indexeddb';
-import {bindCloudRoom, loadCloudRoomBinding, loadEvents, makeEvent, mergeEvents, saveEvents, validEvent, type TripEvent} from '../src/lib/storage';
+import {appendReviewedEvent, BatchHistoryConflict, bindCloudRoom, loadCloudRoomBinding, loadEvents, makeEvent, mergeEvents, saveEvents, validEvent, type TripEvent} from '../src/lib/storage';
+import {historyFingerprint} from '../src/lib/aggu-batch';
 
 class MemoryStorage implements Storage {
   private data = new Map<string,string>();
@@ -66,6 +67,30 @@ test('failure of both storage mechanisms is reported',async()=>{
   Object.defineProperty(globalThis,'indexedDB',{value:{open(){throw new Error('blocked');}},configurable:true});
   local.setItem=()=>{throw new Error('quota');};
   assert.equal(await saveEvents([event('event-1','unsaved')]),false);
+});
+
+test('reviewed changes compare and append atomically across local tabs',async()=>{
+  const expected=historyFingerprint([]),a=event('review-a','first'),b=event('review-b','second');
+  const results=await Promise.allSettled([appendReviewedEvent(a,expected,()=>[]),appendReviewedEvent(b,expected,()=>[])]);
+  assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
+  const rejected=results.find(result=>result.status==='rejected') as PromiseRejectedResult;
+  assert.ok(rejected.reason instanceof BatchHistoryConflict);assert.equal(rejected.reason.history.length,1);
+  const saved=await loadEvents();assert.equal(saved.length,1);assert.ok(saved[0].id===a.id||saved[0].id===b.id);
+});
+
+test('reviewed changes persist observed history together, refuse stale copies and fail closed without IndexedDB',async()=>{
+  const earlier=event('memory-update','observed','2026-12-01T00:00:00.000Z');
+  const next=event('review-update','reviewed','2026-12-01T00:00:01.000Z');
+  await appendReviewedEvent(next,historyFingerprint([earlier]),()=>[earlier]);
+  assert.deepEqual((await loadEvents()).map(item=>item.id),['memory-update','review-update']);
+  const stale=event('review-stale','stale','2026-12-01T00:00:02.000Z');
+  await assert.rejects(appendReviewedEvent(stale,historyFingerprint([earlier]),()=>[earlier]),BatchHistoryConflict);
+  assert.equal((await loadEvents()).some(item=>item.id===stale.id),false);
+  const conflicting={...earlier,data:{message:'different copy'}};
+  await assert.rejects(appendReviewedEvent(stale,historyFingerprint([earlier,next]),()=>[conflicting,next]),/conflicting copies/i);
+  Object.defineProperty(globalThis,'indexedDB',{value:{open(){throw new Error('blocked');}},configurable:true});
+  await assert.rejects(appendReviewedEvent(stale,historyFingerprint([earlier,next]),()=>[earlier,next]),/working IndexedDB.*Nothing was saved/i);
+  assert.equal(local.getItem('long-way-events'),null,'coordinated changes never fall back to a non-atomic localStorage write');
 });
 
 test('a cloud history can be bound atomically to only one room across tabs',async()=>{

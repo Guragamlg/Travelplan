@@ -1,4 +1,6 @@
 import type {TripEvent} from './storage';
+import { effectiveTripEvents } from './trip-events';
+export const sharedChecklistLists=[['packing','Packing'],['souvenirs','Souvenirs'],['car_dad','Dad’s car'],['pre_departure','Before departure'],['general','General']] as const;
 export const rentalChecklists:Record<number,{id:string;title:string;items:string[]}>= {
   3:{id:'hertz-pickup',title:'Rental pickup checklist',items:[
     'Bring booking confirmation, primary driver’s licence and passport.',
@@ -18,8 +20,21 @@ export const rentalChecklists:Record<number,{id:string;title:string;items:string
     'Return the keys as instructed and request a receipt.',
   ]},
 };
+export type ChecklistItem={id:string;list:string;item:string;done:boolean};
+/** Project both older rental toggles and the five editable shared lists. */
+export function checklistItems(events:TripEvent[]):ChecklistItem[]{
+  const values=new Map<string,ChecklistItem>();
+  const sorted=effectiveTripEvents(events);
+  for(const event of sorted){
+    if(event.kind!=='checklist')continue;
+    const list=String(event.data.list),item=String(event.data.item);
+    // Old rental checklists had no ID: use their stable list/item pair.
+    const key=typeof event.data.itemId==='string'?event.data.itemId:`${list}\u0000${item}`;
+    if(event.data.action==='remove')values.delete(key);
+    else values.set(key,{id:typeof event.data.itemId==='string'?event.data.itemId:event.id,list,item,done:event.data.done===true});
+  }
+  return [...values.values()];
+}
 export function checklistState(events:TripEvent[],list:string,item:string){
-  let done=false;
-  for(const event of events)if(event.kind==='checklist'&&event.data.list===list&&event.data.item===item)done=event.data.done===true;
-  return done;
+  return checklistItems(events).some(value=>value.list===list&&value.item===item&&value.done);
 }

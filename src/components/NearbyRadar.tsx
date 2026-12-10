@@ -1,7 +1,10 @@
 'use client';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowUpRight, LocateFixed, MapPin, Search } from 'lucide-react';
-import { days, mapsUrl } from '@/lib/trip';
+import { mapsUrl } from '@/lib/trip';
+import { projectedDays } from '@/lib/trip-dynamic';
+import { privatePlaceLookup } from '@/lib/logistics-privacy';
+import { isAustralianPoint } from '@/lib/australian-coordinates';
 import { approximateSearchLocation, type RadarPlace, type RadarType } from '@/lib/radar';
 import { useTrip } from './TripContext';
 
@@ -17,7 +20,7 @@ export function RadarResults({result,type}:{result:Result;type:RadarType}){
   <p className="radar-attribution">{result.source||'OpenStreetMap'} · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>. Community data may be incomplete or out of date; check directly.</p></div>;
 }
 export function NearbyRadar({day,allowed=['fuel','parking'],initialType='fuel'}:{day:number;allowed?:RadarType[];initialType?:RadarType}){
-  const {online}=useTrip();const [type,setType]=useState<RadarType>(initialType);const [selectedDay,setSelectedDay]=useState(day);
+  const {online,events}=useTrip();const days=useMemo(()=>projectedDays(events),[events]);const [type,setType]=useState<RadarType>(initialType);const [selectedDay,setSelectedDay]=useState(day);
   const [location,setLocation]=useState<[number,number]|null>(null),[query,setQuery]=useState('');
   const [busy,setBusy]=useState(false),[status,setStatus]=useState(''),[result,setResult]=useState<Result|null>(null);
   const selected=days[selectedDay-1];
@@ -26,11 +29,13 @@ export function NearbyRadar({day,allowed=['fuel','parking'],initialType='fuel'}:
     setStatus('Asking this device for its location…');
     navigator.geolocation.getCurrentPosition(position=>{
       const {latitude,longitude}=position.coords;
-      if(latitude < -45||latitude > -10||longitude < 110||longitude > 155){setStatus('Current-location search is available within Australia. Choose a trip day instead.');return;}
+      if(!isAustralianPoint(latitude,longitude)){setStatus('Current-location search is available within Australia. Choose a trip day instead.');return;}
       setLocation(approximateSearchLocation(latitude,longitude));setResult(null);setStatus('Approximate location selected. Search to send this rounded area to the nearby service.');
     },()=>setStatus('Location was not available. Choose a trip day instead.'),{enableHighAccuracy:false,timeout:10000,maximumAge:120000});
   };
   const search=async()=>{
+    if(!location&&selected.locationUnverified){setStatus('The changed day area has no verified location. Use your current location instead.');setResult(null);return;}
+    if(query.trim()&&privatePlaceLookup(query)){setStatus('Private address or accommodation details are not sent to nearby search.');setResult(null);return;}
     const [lat,lon]=location||selected.coordinates;setBusy(true);setStatus('Looking nearby…');setResult(null);
     try{
       const params=new URLSearchParams({type,lat:String(lat),lon:String(lon),...(query.trim()?{q:query.trim()}:{} )});

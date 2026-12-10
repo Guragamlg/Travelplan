@@ -42,6 +42,7 @@ function sourceTitle(source:string):string {
   try{return decodeURIComponent(new URL(source).pathname.replace(/^\/wiki\/File:/i,'')).replace(/_/g,' ').replace(/\.[a-z0-9]+$/i,'');}catch{return 'Wikimedia image';}
 }
 export function placePhoto(_day:Day,place:Place):ResolvedPlacePhoto|null {
+  if(place.photoInvalidated)return null;
   const built=place.id?placePhotos[place.id]:undefined;
   if(built)return place.name===built.stopName?built:null;
   // Only the six independent catalogue photos are attached to new stops.

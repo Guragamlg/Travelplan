@@ -1,3 +1,5 @@
+import { historyFingerprint } from './aggu-batch';
+
 export type EventKind = 'ping' | 'place' | 'expense' | 'member' | 'note' | 'checklist';
 export type TripEvent = {
   id: string;
@@ -29,14 +31,14 @@ function openDB(): Promise<IDBDatabase> {
   });
 }
 
-export function validEvent(value: unknown): value is TripEvent {
+function validateEvent(value: unknown, maxDataFields: number): value is TripEvent {
   if (!value || typeof value !== 'object') return false;
   const event = value as Partial<TripEvent>;
   if (Object.keys(event).some(key => !['id','kind','createdAt','data'].includes(key))) return false;
   if (typeof event.id !== 'string' || event.id.length < 5 || event.id.length > 100 || !kinds.includes(event.kind as EventKind) || typeof event.createdAt !== 'string' || event.createdAt.length > 40 || Number.isNaN(Date.parse(event.createdAt)) || !event.data || typeof event.data !== 'object' || Array.isArray(event.data)) return false;
   const data = event.data;
   const pairs = Object.entries(data);
-  if (pairs.length > 15 || !pairs.every(([key, val]) => key.length <= 40 && (typeof val === 'number' ? Number.isFinite(val) : typeof val === 'boolean' || (typeof val === 'string' && val.length <= 1000)))) return false;
+  if (pairs.length > maxDataFields || !pairs.every(([key, val]) => key.length <= 40 && (typeof val === 'number' ? Number.isFinite(val) : typeof val === 'boolean' || (typeof val === 'string' && val.length <= 1000)))) return false;
   // Leave headroom below the database's 8,000-character payload limit.
   try { if (JSON.stringify(event).length > 6000) return false; } catch { return false; }
   const text = (key: string, max: number, required = true) => typeof data[key] === 'string' && (!required || !!data[key].trim()) && data[key].length <= max;
@@ -51,6 +53,11 @@ export function validEvent(value: unknown): value is TripEvent {
     default: return false;
   }
 }
+
+export function validEvent(value:unknown):value is TripEvent { return validateEvent(value,15); }
+/** Nested events are never stored individually; their containing batch keeps
+ * the normal 15-field and 6 KB limits used by older clients. */
+export function validNestedEvent(value:unknown):value is TripEvent { return validateEvent(value,24); }
 
 // Events are immutable. The first copy of an ID wins; ties sort deterministically on every phone.
 export function mergeEvents(current: TripEvent[], incoming: TripEvent[]): TripEvent[] {
@@ -110,6 +117,62 @@ export async function saveEvents(events: TripEvent[]): Promise<boolean> {
       return true;
     } catch { return false; }
   } finally { db?.close(); }
+}
+
+/** An observed local conflict is returned with the durable history so the UI
+ * can refresh before asking the user to review again. */
+export class BatchHistoryConflict extends Error {
+  constructor(public readonly history:TripEvent[],message='The trip changed while you were reviewing. Ask again to review the latest plan. Nothing was saved.'){
+    super(message);this.name='BatchHistoryConflict';
+  }
+}
+function sameEvent(a:TripEvent,b:TripEvent){
+  const keys=Object.keys(a.data);
+  return a.id===b.id&&a.kind===b.kind&&a.createdAt===b.createdAt&&keys.length===Object.keys(b.data).length&&keys.every(key=>a.data[key]===b.data[key]);
+}
+/** Compare and append a reviewed envelope in one IndexedDB write transaction.
+ * Read durable history from all tabs, merge in the currently observed/fallback
+ * events, and persist those observations together with the envelope. Unlike an
+ * ordinary update, a batch fails closed if IndexedDB is unavailable: a
+ * localStorage read-modify-write cannot provide a cross-tab compare-and-append.
+ * This does not seal remote/offline finality; a later imported event can still
+ * cause the deterministic batch conflict rule to reject the entire envelope. */
+export async function appendReviewedEvent(event:TripEvent,expected:string,current:()=>TripEvent[]):Promise<TripEvent[]>{
+  if(!validEvent(event))throw new Error('The reviewed change is invalid. Nothing was saved.');
+  let db:IDBDatabase;
+  try{db=await openDB();}catch{throw new Error('Coordinated changes need working IndexedDB on this device. Nothing was saved.');}
+  try{
+    return await new Promise<TripEvent[]>((resolve,reject)=>{
+      const tx=db.transaction('events','readwrite'),store=tx.objectStore('events'),request=store.getAll();
+      let result:TripEvent[]=[],failure:Error|undefined;
+      request.onsuccess=()=>{
+        try{
+          const stored=mergeEvents([],request.result.filter(validEvent)),fallback=fallbackEvents(),memory=mergeEvents([],current());
+          const seen=new Map<string,TripEvent>();
+          for(const item of [...stored,...fallback,...memory]){
+            const previous=seen.get(item.id);
+            if(previous&&!sameEvent(previous,item)){
+              failure=new BatchHistoryConflict(mergeEvents(mergeEvents(stored,fallback),memory),'The saved trip has conflicting copies of an update. Review the trip before retrying; nothing was saved.');
+              tx.abort();return;
+            }
+            seen.set(item.id,item);
+          }
+          const history=mergeEvents(mergeEvents(stored,fallback),memory);
+          if(history.some(item=>item.id===event.id)){
+            failure=new BatchHistoryConflict(history,'This change was already saved. Review the current trip before retrying.');tx.abort();return;
+          }
+          result=mergeEvents(history,[event]);
+          if(historyFingerprint(history)!==expected||result.at(-1)?.id!==event.id){failure=new BatchHistoryConflict(history);tx.abort();return;}
+          const persisted=new Set(stored.map(item=>item.id));
+          for(const item of history)if(!persisted.has(item.id))store.add(item);
+          store.add(event);
+        }catch(error){failure=error instanceof Error?error:new Error('The change could not be checked. Nothing was saved.');tx.abort();}
+      };
+      tx.oncomplete=()=>resolve(result);
+      tx.onerror=()=>{ /* onabort reports the transaction failure */ };
+      tx.onabort=()=>reject(failure||new Error('The change could not be saved on this device. Nothing was saved.'));
+    });
+  }finally{db.close();}
 }
 
 // The event store is not namespaced by room. Bind it atomically to one room in the same

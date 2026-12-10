@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { cleanProviderText, enforceRateLimit, readLimitedResponseJson } from '@/lib/api-security';
+import { isAustralianPoint } from '@/lib/australian-coordinates';
+import { privatePlaceLookup } from '@/lib/logistics-privacy';
 
 export const dynamic='force-dynamic';
 function safeUrl(value:unknown,hosts:string[]):string|null{
@@ -19,10 +21,11 @@ export async function GET(request:Request){
   const blocked=await enforceRateLimit(request,'enrich-place');if(blocked)return blocked;
   const term=new URL(request.url).searchParams.get('q')?.trim()??'';
   if(term.length<2||term.length>100||/[\u0000-\u001f\u007f]/.test(term))return NextResponse.json({error:'Enter a place name between 2 and 100 characters.'},{status:400});
+  if(privatePlaceLookup(term))return NextResponse.json({error:'Private or accommodation details cannot be sent to place search.'},{status:400});
   const photonBlocked=await enforceRateLimit(request,'photon');if(photonBlocked)return photonBlocked;
   try{
     const photon=new URL('https://photon.komoot.io/api/');
-    photon.search=new URLSearchParams({q:term,limit:'1',bbox:'110,-45,155,-10'}).toString();
+    photon.search=new URLSearchParams({q:term,limit:'1',bbox:'112,-44,154,-10'}).toString();
     const wiki=new URL('https://en.wikipedia.org/w/api.php');
     wiki.search=new URLSearchParams({action:'query',generator:'search',gsrsearch:term,gsrlimit:'1',prop:'pageimages|description',piprop:'thumbnail|name',pithumbsize:'640',format:'json',formatversion:'2'}).toString();
     const headers={'User-Agent':'TheLongWayFamilyTrip/1.0 (+https://the-long-way-family-trip.vercel.app)'};
@@ -52,8 +55,8 @@ export async function GET(request:Request){
     return NextResponse.json({
       name:cleanProviderText(geo?.properties?.name||page?.title||term,100),
       description:cleanProviderText(page?.description||'',500),
-      latitude:typeof latitude==='number'&&Number.isFinite(latitude)&&latitude>=-45&&latitude<=-10?latitude:null,
-      longitude:typeof longitude==='number'&&Number.isFinite(longitude)&&longitude>=110&&longitude<=155?longitude:null,
+      latitude:isAustralianPoint(latitude,longitude)?latitude:null,
+      longitude:isAustralianPoint(latitude,longitude)?longitude:null,
       photo,source:'OpenStreetMap / Photon / Wikipedia',
     });
   }catch{return NextResponse.json({error:'Place lookup is unavailable. You can still add a stop manually.'},{status:503});}

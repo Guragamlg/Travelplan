@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import {createECDH,createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
+import LZString from 'lz-string';
+const batch=event=>{if(event?.data?.target!=='__aggu_batch_v1__')return null;const data=event.data,encoded=[data.note,...['part1','part2','part3','part4','part5'].map(key=>data[key]||'')].join('');return JSON.parse(LZString.decompressFromBase64(encoded));};
+const children=event=>batch(event)?.changes||[];
 const base=process.env.BASE_URL||'http://127.0.0.1:3000';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
 const keyPair=createECDH('prime256v1');keyPair.generateKeys();const vapid=keyPair.getPublicKey().toString('base64url');
@@ -17,6 +20,7 @@ async function configure(context){
   await context.addInitScript(()=>{
     // Browser push is faked, including an old key, so changing room/VAPID keys is testable.
     Object.defineProperty(window,'Notification',{configurable:true,value:{permission:'default',requestPermission:async()=> 'granted'}});
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.__copied=value;}}});
     const stats={subscribed:0,unsubscribed:0};window.__pushStats=stats;
     let current={endpoint:'https://fcm.googleapis.com/fcm/send/stale',options:{applicationServerKey:new Uint8Array([1,2,3]).buffer},toJSON(){return {endpoint:this.endpoint,keys:{p256dh:'test',auth:'test'}};},async unsubscribe(){stats.unsubscribed++;current=null;return true;}};
     PushManager.prototype.getSubscription=async()=>current;
@@ -53,7 +57,11 @@ async function configure(context){
     return route.fulfill({status:400,json:{error:'Bad action'}});
   });
   await context.route('**/api/aggu-ai',route=>{
-    const message=route.request().postDataJSON().message;
+    const body=route.request().postDataJSON();assert.ok(!JSON.stringify(body).includes('PRIVATE OTHER CLOUD ADDRESS'));
+    const message=body.message;
+    if(message==='Post a family note and notify the family')return route.fulfill({json:{provider:'mock',reply:'Please review.',toolCall:{name:'post_family_note',args:{message:'Meet at car',notifyFamily:true}}}});
+    if(message==='Update offline conflict day')return route.fulfill({json:{provider:'mock',reply:'Please review.',toolCall:{name:'update_day_summary',args:{dayNumber:2,title:'Older offline day'}}}});
+    if(message==='Update server conflict day')return route.fulfill({json:{provider:'mock',reply:'Please review.',toolCall:{name:'update_day_summary',args:{dayNumber:2,title:'Newer server day'}}}});
     if(!message.includes('Cloud detailed lookout'))return route.fulfill({status:503,json:{error:'Test provider unavailable'}});
     return route.fulfill({json:{provider:'mock',reply:'Please review.',toolCall:{name:'add_itinerary_stop',args:{dayNumber:3,title:'Cloud detailed lookout',category:'nature',time:'09:45',address:'1 Example Road, Brisbane',coordinates:{lat:-27.45,lon:153.05},notes:'Bring water.',estimatedCostAud:12.5}}}});
   });
@@ -69,6 +77,18 @@ async function open(context,profile){
 async function connection(page){await page.getByRole('button',{name:/Connection status/}).click();await page.getByRole('tab',{name:'Online sync'}).click();}
 async function close(page){await page.getByRole('button',{name:'Close',exact:true}).click();}
 async function ping(page,message){await page.getByRole('button',{name:'Family',exact:true}).click();await page.getByPlaceholder('Write a message for the family…').fill(message);await page.getByRole('button',{name:'Add ping'}).click();await page.getByText(message,{exact:true}).waitFor();}
+async function codes(page){
+  await page.getByRole('button',{name:/Connection status/}).click();await page.locator('.paste-details summary').click();const pages=[];
+  for(;;){await page.getByRole('button',{name:'Copy my code'}).click();pages.push(await page.evaluate(()=>window.__copied));
+    const next=page.getByRole('button',{name:'Next QR page'});if(!await next.count()||await next.isDisabled())break;await next.click();}
+  await close(page);return pages;
+}
+async function importCodes(page,pages){
+  await page.getByRole('button',{name:/Connection status/}).click();await page.locator('.paste-details summary').click();
+  for(const code of pages){await page.getByPlaceholder('Paste the family update code').fill(code);await page.getByRole('button',{name:'Import update'}).click();
+    await page.waitForFunction(()=>document.querySelector('.paste-details textarea')?.value==='');}
+  await close(page);
+}
 const a=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true}),b=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
 try{
   await configure(a);await configure(b);const pa=await open(a,'Guragam'),pb=await open(b,'Dad');
@@ -79,6 +99,8 @@ try{
   await pa.getByText('Saved on this device').waitFor();
   await pa.getByLabel('Private Sydney Airbnb address').fill('PRIVATE SYDNEY CLOUD ADDRESS');
   await pa.getByRole('button',{name:'Save Sydney address privately'}).click();
+  await pa.getByLabel('Other accommodation addresses',{exact:true}).fill('PRIVATE OTHER CLOUD ADDRESS');
+  await pa.getByRole('button',{name:'Save Other accommodation addresses privately'}).click();
   await connection(pa);await pa.getByText('Setting up the family room for the first time?').click();
   await pa.getByRole('button',{name:'Generate a private family key'}).click();
   const invitation=(await pa.getByText('Private family key — anyone holding it can read and edit:').locator('..').locator('code').textContent()).trim();
@@ -114,6 +136,47 @@ try{
   await pb.getByText('Offline family update',{exact:true}).waitFor({timeout:20000});await pb.waitForTimeout(500);
   assert.equal(notify.length,before,'imported updates do not generate new alerts');
 
+  // An explicitly requested batch alert is queued only by its originating
+  // joined phone. QR import on another joined offline phone must not echo it.
+  await pa.getByRole('button',{name:'Open Aggu’s AI'}).click();
+  await pa.getByLabel('Ask Aggu’s AI').fill('Post a family note and notify the family');await pa.getByRole('button',{name:'Send message'}).click();
+  await pa.getByText('REVIEW THE CHANGE',{exact:true}).waitFor();await pa.getByText('Family alert',{exact:true}).waitFor();
+  await a.setOffline(true);await b.setOffline(true);
+  await pa.getByRole('button',{name:'Apply change',exact:true}).click();await pa.getByText(/requested alert will be attempted after family sync/).waitFor();
+  await pa.waitForFunction(()=>JSON.parse(localStorage.getItem('long-way-push-outbox-v1')||'[]').length>0,null,{timeout:15000});
+  const alertId=await pa.evaluate(()=>JSON.parse(localStorage.getItem('long-way-push-outbox-v1')||'[]').at(-1).id);
+  assert.equal(events.has(alertId),false,'offline batch is not yet in the room');
+  await pa.getByRole('dialog',{name:'Aggu’s AI'}).getByRole('button',{name:'Close'}).click();
+  const sharedCodes=await codes(pa);await importCodes(pb,sharedCodes);
+  await pb.locator('.ping-feed').getByText('Meet at car',{exact:true}).waitFor();
+  assert.equal(await pb.evaluate(id=>JSON.parse(localStorage.getItem('long-way-push-outbox-v1')||'[]').some(item=>item.id===id),alertId),false,'QR import must not queue an alert');
+  const batchAlert=pa.waitForResponse(response=>response.url().endsWith('/api/push')&&response.ok()&&response.request().method()==='POST'&&response.request().postDataJSON().action==='notify'&&response.request().postDataJSON().eventId===alertId,{timeout:30000});
+  await a.setOffline(false);await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));await batchAlert;
+  assert.ok(events.has(alertId),'the batch is stored before the push');assert.equal(batch(events.get(alertId)).notify.length,1);
+  assert.equal(notify.filter(id=>id===alertId).length,1);
+  await b.setOffline(false);await pb.evaluate(()=>window.dispatchEvent(new Event('focus')));await pb.waitForTimeout(700);
+  assert.equal(notify.filter(id=>id===alertId).length,1,'QR/cloud reconciliation must not echo a batch alert');
+
+  // Both phones edit the same field independently. The older batch arrives
+  // last, but cannot invalidate or overwrite the newer server batch.
+  await pb.getByRole('button',{name:'Open Aggu’s AI'}).click();await pb.getByLabel('Ask Aggu’s AI').fill('Update offline conflict day');await pb.getByRole('button',{name:'Send message'}).click();
+  await pb.getByText('REVIEW THE CHANGE',{exact:true}).waitFor();await b.setOffline(true);
+  await pb.getByRole('button',{name:'Apply change',exact:true}).click();await pb.getByText(/Update day summary saved on this device/).waitFor();
+  await pb.getByRole('dialog',{name:'Aggu’s AI'}).getByRole('button',{name:'Close'}).click();
+  await pa.getByRole('button',{name:'Open Aggu’s AI'}).click();await pa.getByLabel('Ask Aggu’s AI').fill('Update server conflict day');await pa.getByRole('button',{name:'Send message'}).click();
+  await pa.getByText('REVIEW THE CHANGE',{exact:true}).waitFor();
+  const serverWritten=pa.waitForResponse(response=>response.url().endsWith('/api/room')&&response.ok()&&response.request().method()==='POST'&&response.request().postDataJSON().action==='write'&&response.request().postDataJSON().events?.some(event=>children(event).some(child=>child.data.note?.includes('Newer server day'))),{timeout:30000});
+  await pa.getByRole('button',{name:'Apply change',exact:true}).click();await serverWritten;await pa.getByRole('dialog',{name:'Aggu’s AI'}).getByRole('button',{name:'Close'}).click();
+  const offlineWrittenConflict=pb.waitForResponse(response=>response.url().endsWith('/api/room')&&response.ok()&&response.request().method()==='POST'&&response.request().postDataJSON().action==='write'&&response.request().postDataJSON().events?.some(event=>children(event).some(child=>child.data.note?.includes('Older offline day'))),{timeout:30000});
+  await b.setOffline(false);await pb.evaluate(()=>window.dispatchEvent(new Event('focus')));await offlineWrittenConflict;
+  const olderBatch=[...events.values()].find(event=>children(event).some(child=>child.data.note?.includes('Older offline day')));
+  const newerBatch=[...events.values()].find(event=>children(event).some(child=>child.data.note?.includes('Newer server day')));
+  assert.ok(Date.parse(olderBatch.createdAt)<Date.parse(newerBatch.createdAt));
+  await pa.getByRole('button',{name:'Days',exact:true}).click();await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await pa.getByRole('button',{name:/Newer server day/}).waitFor({timeout:30000});
+  await pb.getByRole('button',{name:'Days',exact:true}).click();await pb.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  await pb.getByRole('button',{name:/Newer server day/}).waitFor({timeout:30000});
+
   // An offline catalogue addition and its compensating removal reconcile in a
   // mocked room without creating a booking or an expense on either phone.
   await a.setOffline(true);await pa.getByRole('button',{name:'Explore',exact:true}).click();
@@ -147,9 +210,11 @@ try{
   // Exercise the maximum-detail photo event through two separate room clients.
   await pa.getByRole('button',{name:'Open Aggu’s AI'}).click();await pa.getByLabel('Ask Aggu’s AI').fill('Add Cloud detailed lookout to day 3');await pa.getByRole('button',{name:'Send message'}).click();
   const check=pa.getByLabel('This image matches; use it for this stop.');await check.waitFor();await check.check();
-  const photoWritten=pa.waitForResponse(response=>response.url().endsWith('/api/room')&&response.request().method()==='POST'&&response.ok()&&response.request().postDataJSON().action==='write'&&response.request().postDataJSON().events?.some(event=>event.data.name==='Cloud detailed lookout'),{timeout:20000});
+  const photoWritten=pa.waitForResponse(response=>response.url().endsWith('/api/room')&&response.request().method()==='POST'&&response.ok()&&response.request().postDataJSON().action==='write'&&response.request().postDataJSON().events?.some(event=>children(event).some(child=>child.data.name==='Cloud detailed lookout')),{timeout:20000});
   await pa.getByRole('button',{name:'Apply change'}).click();await photoWritten;
-  const photoEvent=[...events.values()].find(event=>event.data.name==='Cloud detailed lookout');assert.equal(Object.keys(photoEvent.data).length,15);assert.equal(photoEvent.data.photoLicenseUrl,photo.licenseUrl);
+  const envelope=[...events.values()].find(event=>children(event).some(child=>child.data.name==='Cloud detailed lookout'));
+  const photoEvent=children(envelope).find(event=>event.data.name==='Cloud detailed lookout');assert.ok(Object.keys(envelope.data).length<=15);assert.ok(Object.keys(photoEvent.data).length>15);assert.equal(photoEvent.data.photoLicenseUrl,photo.licenseUrl);
+  assert.deepEqual(batch(envelope).notify,[]);await pa.waitForTimeout(400);assert.equal(notify.filter(id=>id===envelope.id).length,0,'ordinary coordinated changes do not send unrequested alerts');
   await pa.getByRole('button',{name:'Close',exact:true}).click();await pb.getByRole('button',{name:'Days',exact:true}).click();await pb.getByRole('button',{name:/Koalas, lookouts/}).click();
   await pb.evaluate(()=>window.dispatchEvent(new Event('focus')));
   const sharedPhoto=pb.locator('.stop-item').filter({has:pb.getByRole('heading',{name:/Cloud detailed lookout/})});await sharedPhoto.waitFor({timeout:20000});
@@ -160,16 +225,21 @@ try{
   await a.setOffline(true);await pa.getByRole('button',{name:'Open Aggu’s AI'}).click();
   await pa.getByLabel('Ask Aggu’s AI').fill('Add \"Cloud family lookout\" to day 3');await pa.getByRole('button',{name:'Send message'}).click();
   await pa.getByRole('button',{name:'Apply change'}).click();await pa.getByText(/Add a stop saved on this device/).waitFor();
-  assert.equal([...events.values()].some(event=>event.data.name==='Cloud family lookout'),false);
-  await pa.getByRole('button',{name:'Close',exact:true}).click();await a.setOffline(false);await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  assert.equal([...events.values()].some(event=>children(event).some(child=>child.data.name==='Cloud family lookout')),false);
+  const offlineWritten=pa.waitForResponse(response=>response.url().endsWith('/api/room')&&response.request().method()==='POST'&&response.ok()&&response.request().postDataJSON().action==='write'&&response.request().postDataJSON().events?.some(event=>children(event).some(child=>child.data.name==='Cloud family lookout')),{timeout:30000});
+  await pa.getByRole('button',{name:'Close',exact:true}).click();await a.setOffline(false);await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));await offlineWritten;
   await pa.waitForFunction(()=>JSON.parse(localStorage.getItem('long-way-push-outbox-v1')||'[]').length===0,null,{timeout:20000});
   await pb.getByRole('button',{name:'Days',exact:true}).click();await pb.getByRole('button',{name:/Koalas, lookouts/}).click();await pb.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await pb.getByRole('heading',{name:'Cloud family lookout'}).waitFor({timeout:20000});
-  await pb.getByRole('button',{name:'Open Aggu’s AI'}).click();await pb.getByLabel('Ask Aggu’s AI').fill('Move \"Cloud family lookout\" to day 4');await pb.getByRole('button',{name:'Send message'}).click();await pb.getByRole('button',{name:'Apply change'}).click();
-  await pb.getByText(/Move or update stop saved on this device/).waitFor();
+  await pb.getByRole('button',{name:'Open Aggu’s AI'}).click();await pb.getByLabel('Ask Aggu’s AI').fill('Move \"Cloud family lookout\" to day 4');await pb.getByRole('button',{name:'Send message'}).click();
+  const moveWritten=pb.waitForResponse(response=>response.url().endsWith('/api/room')&&response.request().method()==='POST'&&response.ok()&&response.request().postDataJSON().action==='write'&&response.request().postDataJSON().events?.some(event=>batch(event)?.label==='Move or update stop'),{timeout:30000});
+  await pb.getByRole('button',{name:'Apply change'}).click();await pb.getByText(/Move or update stop saved on this device/).waitFor();await moveWritten;
   await pa.getByRole('button',{name:'Days',exact:true}).click();await pa.getByRole('button',{name:/Brisbane for fifty cents/}).click();await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await pa.getByRole('heading',{name:'Cloud family lookout'}).waitFor({timeout:20000});
-  await pb.getByRole('button',{name:'Undo move or update stop'}).click();await pb.getByText(/Move or update stop undone/).first().waitFor();
+  await pb.getByRole('button',{name:'Undo move or update stop'}).click();await pb.getByText('REVIEW THE RESTORE',{exact:true}).waitFor();
+  const undoConfirm=pb.getByLabel(/I reviewed the core, destructive or multiple changes/);if(await undoConfirm.count())await undoConfirm.check();
+  const undoWritten=pb.waitForResponse(response=>response.url().endsWith('/api/room')&&response.request().method()==='POST'&&response.ok()&&response.request().postDataJSON().action==='write'&&response.request().postDataJSON().events?.some(event=>batch(event)?.label==='Undo Move or update stop'&&batch(event)?.undoOf),{timeout:30000});
+  await pb.getByRole('button',{name:'Apply change',exact:true}).click();await pb.getByText(/Undo Move or update stop saved on this device/).first().waitFor();await undoWritten;
   await pa.evaluate(()=>window.dispatchEvent(new Event('focus')));await pa.getByRole('heading',{name:'Cloud family lookout'}).waitFor({state:'hidden',timeout:20000});
   await pa.getByRole('button',{name:/Koalas, lookouts/}).click();await pa.getByRole('heading',{name:'Cloud family lookout'}).waitFor({timeout:20000});
   await pb.getByRole('button',{name:'Close',exact:true}).click();
@@ -202,11 +272,12 @@ try{
   const latest=[...events.values()].find(event=>event.data.message==='Two tabs, one alert');assert.ok(latest);
   assert.equal(notify.filter(id=>id===latest.id).length,1);
   assert.equal(events.size,new Set(events.keys()).size);await second.close();
-  assert.ok(!JSON.stringify([...events.values()]).includes('PRIVATE CLOUD TEST ADDRESS')&&!JSON.stringify([...events.values()]).includes('PRIVATE SYDNEY CLOUD ADDRESS'),'private addresses must not enter the family room');
+  assert.ok(!JSON.stringify([...events.values()]).includes('PRIVATE CLOUD TEST ADDRESS')&&!JSON.stringify([...events.values()]).includes('PRIVATE SYDNEY CLOUD ADDRESS')&&!JSON.stringify([...events.values()]).includes('PRIVATE OTHER CLOUD ADDRESS'),'private addresses must not enter the family room');
   await pb.getByRole('button',{name:'Family',exact:true}).click();
   await pb.getByLabel('Private home base address').waitFor();
   assert.equal(await pb.getByLabel('Private home base address').inputValue(),'');
   assert.equal(await pb.getByLabel('Private Sydney Airbnb address').inputValue(),'');
+  assert.equal(await pb.getByLabel('Other accommodation addresses',{exact:true}).inputValue(),'');
   assert.deepEqual(errors,[]);
-  console.log('Mocked two-phone cloud test passed: private join, offline attraction add/removal, 15-field photo sync, assistant updates, move/undo reconciliation, push retry, no import echo and cross-tab deduplication.');
+  console.log('Mocked two-phone cloud test passed: private join, offline batch alert and QR/cloud no-echo, quiet batches, attraction add/removal, atomic photo sync, reviewed undo, push retry and cross-tab deduplication.');
 }finally{await a.close();await b.close();await browser.close();}

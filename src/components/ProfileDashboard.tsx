@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ArrowUpRight, BookOpen, CarFront, Check, CloudSun, Compass, Download, Fuel, Heart, MapPin, MessageCircle, Navigation, NotebookPen, Radio, Route, ShieldCheck, Sparkles, UsersRound, UtensilsCrossed } from 'lucide-react';
-import { days } from '@/lib/trip';
-import { allTripStops, visibleExpenses } from '@/lib/trip-events';
+import { allTripStops, visibleExpenses, visiblePings } from '@/lib/trip-events';
+import { projectedDays, projectedLogistics } from '@/lib/trip-dynamic';
 import { downloadTripPDF } from '@/lib/documents';
 import { useProfile } from './ProfileContext';
 import { useTrip } from './TripContext';
@@ -10,6 +10,7 @@ import { useCloud } from './CloudContext';
 import { useCurrency } from './CurrencyContext';
 import { NearbyRadar } from './NearbyRadar';
 import { FuelPriceTracker } from './FuelPriceTracker';
+import { ChangeHistory } from './ChangeHistory';
 import { Label } from './ui';
 
 type Props={selectedDay:number;onDay:(day?:number)=>void;onRoute:()=>void;onGuide:()=>void;onSync:()=>void;onAI:()=>void;onFamily:()=>void;onBudget:()=>void};
@@ -21,10 +22,11 @@ function PrivateNotes(){
 }
 function HeatCheck({day}:{day:number}){
   const [weather,setWeather]=useState<{temperature?:number;uv?:number;observedAt?:string;timezone?:string}|null>(null),[message,setMessage]=useState('');
-  const {online}=useTrip();const selected=days[day-1];
+  const {online,events}=useTrip();const selected=useMemo(()=>projectedDays(events)[day-1],[events,day]);
   useEffect(()=>{
     let active=true;setWeather(null);
     if(!online){setMessage('Current conditions unavailable offline.');return;}
+    if(selected.locationUnverified){setMessage('The changed day area has no verified weather location. Check a local forecast.');return;}
     setMessage('Checking current conditions…');
     fetch(`/api/weather?lat=${selected.coordinates[0]}&lon=${selected.coordinates[1]}`).then(response=>{if(!response.ok)throw new Error();return response.json();}).then(data=>{if(active){setWeather(data);setMessage('');}}).catch(()=>{if(active)setMessage('Current conditions are unavailable.');});
     return()=>{active=false;};
@@ -37,25 +39,33 @@ function SharedSummary({stops,total,onDay,onBudget}:{stops:number;total:string;o
 export function ProfileDashboard({selectedDay,onDay,onRoute,onGuide,onSync,onAI,onFamily,onBudget}:Props){
   const {activeProfileId,activeProfile}=useProfile(),{events,online,offlineReady}=useTrip(),cloud=useCloud(),{format}=useCurrency();
   const stops=useMemo(()=>allTripStops(events).filter(stop=>!stop.deleted),[events]);
-  const expenses=useMemo(()=>visibleExpenses(events),[events]);const total=expenses.reduce((sum,event)=>sum+Number(event.data.amount),0);
-  const pickup=stops.find(stop=>stop.id==='base-3-0'),rentalReturn=stops.find(stop=>stop.id==='base-6-0'),arrival=stops.find(stop=>stop.id==='base-1-0');
-  const pings=events.filter(event=>event.kind==='ping').slice(-3).reverse();
+  const expenses=useMemo(()=>visibleExpenses(events),[events]);const total=expenses.filter(event=>event.data.planned!==true).reduce((sum,event)=>sum+Number(event.data.amount),0);
+  const logistics=useMemo(()=>projectedLogistics(events),[events]);
+  const pickup=stops.find(stop=>stop.id==='base-3-0'),rentalReturn=stops.find(stop=>stop.id==='base-6-0'),arrival=stops.find(stop=>stop.id==='base-1-0'),departure=stops.find(stop=>stop.id==='base-23-0');
+  const pings=visiblePings(events).slice(-3).reverse();
   const [exportBusy,setExportBusy]=useState(false),[exportMessage,setExportMessage]=useState('');
   const exportTrip=async()=>{setExportBusy(true);setExportMessage('Preparing the PDF and photos…');try{await downloadTripPDF(events);setExportMessage('PDF downloaded.');}catch{setExportMessage('Could not create the PDF. Please try again.');}finally{setExportBusy(false);}};
   const profile=activeProfileId||'family';
   return <section className="profile-section" aria-labelledby="profile-heading">
     <div className="profile-section-heading"><div><Label>{profile==='dad'?'DAD’S DRIVER COMMAND CENTER':'YOUR LITTLE CORNER OF THE TRIP'}</Label><h2 id="profile-heading">Made for <em>{activeProfile?.name||'your family'}.</em></h2><p>A few useful things, right where you need them.</p></div><div className="profile-heading-mark"><Sparkles size={19}/></div></div>
     <SharedSummary stops={stops.length} total={format(total)} onDay={()=>onDay(selectedDay)} onBudget={onBudget}/>
+    <article className="profile-widget shared-logistics"><div className="widget-top"><Label>SHARED LOGISTICS · CURRENT PLAN</Label><UsersRound size={20}/></div>
+      <p>{logistics.familyHeadcount.adults} adults · {logistics.familyHeadcount.teens} teens · {logistics.familyHeadcount.kids} children · {logistics.familyHeadcount.cars} cars</p>
+      <p><strong>General home area:</strong> {logistics.homeBase.area}</p>
+      <p><strong>Flights:</strong> {logistics.flights.arrivalInfo} · {logistics.flights.departureInfo}</p>
+      <p><strong>Vehicle:</strong> {logistics.rentalCar.vehicle} · pickup {logistics.rentalCar.pickupBranch}, {logistics.rentalCar.pickupTime} · return {logistics.rentalCar.returnBranch}, {logistics.rentalCar.returnTime}</p>
+      <p><strong>Sydney stay:</strong> {logistics.sydneyAirbnb.name} · {logistics.sydneyAirbnb.checkIn}–{logistics.sydneyAirbnb.checkOut}{logistics.hotel.name?` · Hotel: ${logistics.hotel.name}`:''}</p>
+      <small>Planning details only; confirm real bookings. Changing the home area does not move stops or device-only addresses. Private addresses and references stay in Family on this device.</small><button className="widget-action" onClick={onFamily}>Open family details <ArrowRight size={14}/></button></article>
     {profile==='dad'&&<div className="profile-grid dad-grid">
       <article className="profile-widget radar-widget"><div className="widget-top"><Label>THE DRIVER’S RADAR</Label><Fuel size={20}/></div><h3>Fuel &amp; parking, <em>closer.</em></h3><p>Find nearby places, then check the important details before you go.</p><NearbyRadar day={selectedDay}/><FuelPriceTracker/></article>
-      <article className="profile-widget rental-widget"><div className="widget-top"><Label>THE WHEELS · 18 DAYS</Label><CarFront size={20}/></div><h3>RAV4 Hybrid, <em>ready.</em></h3>
-        <p>Five-seat medium SUV · Toyota RAV4 Hybrid. The rental accompanies Uncle’s primary car from 19 December; his second car is in repair.</p>
-        <div className="rental-timeline"><div><span>16 DEC</span><strong>Morning pickup</strong><small>Wednesday · confirm time</small></div><div><span>03 JAN</span><strong>Return</strong><small>Sunday · confirm handover</small></div></div>
-        <p>Hertz Ipswich Downtown, 501 Warwick Road, Yamanto is normally closed Sunday. One listing gives weekdays 8–4 and Saturday 8–11; confirm actual hours and an authorised after-hours key drop, airport return or Monday handover, including fees.</p>
-        <p><strong>Fuel:</strong> 55 L tank; about 4.5–4.8 L/100 km in laboratory-style combined figures, depending on the vehicle. A 1,000+ km range is theoretical, not a real-world guarantee. The 2026 RAV4 specifies 95 RON or higher; older fleet cars vary. Check the actual fuel-door label and manual on 16 December.</p>
-        <p><strong>Parking:</strong> approximately 1.68 m high, depending on version. Check the actual vehicle and accessories against posted clearance before entering.</p>
+      <article className="profile-widget rental-widget"><div className="widget-top"><Label>THE WHEELS · TRIP PLAN</Label><CarFront size={20}/></div><h3>The rental, <em>ready.</em></h3>
+        <p>Current shared vehicle: {logistics.rentalCar.vehicle}. The original five-seat RAV4 plan accompanied Uncle’s primary car; confirm the current convoy.</p>
+        <div className="rental-timeline"><div><span>PICKUP</span><strong>{logistics.rentalCar.pickupTime}</strong><small>{logistics.rentalCar.pickupBranch}</small></div><div><span>RETURN</span><strong>{logistics.rentalCar.returnTime}</strong><small>{logistics.rentalCar.returnBranch}</small></div></div>
+        <p>Original Hertz Ipswich Downtown research: 501 Warwick Road, Yamanto is normally closed Sunday. One listing gives weekdays 8–4 and Saturday 8–11; confirm actual hours and an authorised after-hours key drop, airport return or Monday handover, including fees.</p>
+        <p><strong>Original RAV4 fuel research:</strong> 55 L tank; about 4.5–4.8 L/100 km in laboratory-style combined figures, depending on the vehicle. A 1,000+ km range is theoretical, not a real-world guarantee. The 2026 RAV4 specifies 95 RON or higher; older fleet cars vary. Check the actual fuel-door label and manual on 16 December.</p>
+        <p><strong>Original RAV4 parking research:</strong> approximately 1.68 m high, depending on version. Check the actual vehicle and accessories against posted clearance before entering.</p>
         <p className="widget-status">Planner: pickup {pickup?`day ${pickup.day}`:'removed'} · return {rentalReturn?`day ${rentalReturn.day}`:'removed'}. Editing the plan does not change the reservation.</p>
-        <a className="widget-link" href="https://www.hertz.com/rentacar/location/nearby/WAZC60" target="_blank" rel="noreferrer">CHECK THE BRANCH <ArrowUpRight size={13}/></a><a className="widget-link" href="https://www.toyota.com.au/-/media/toyota/main-site/vehicle-hubs/rav4/files/20260512_gto009809_rav4_spec_table.pdf" target="_blank" rel="noreferrer">2026 TOYOTA SPECS <ArrowUpRight size={13}/></a><button className="widget-action" onClick={()=>onDay(3)}>Pickup day <ArrowRight size={14}/></button><button className="widget-action" onClick={()=>onDay(21)}>Return day <ArrowRight size={14}/></button></article>
+        <a className="widget-link" href="https://www.hertz.com/rentacar/location/nearby/WAZC60" target="_blank" rel="noreferrer">CHECK THE BRANCH <ArrowUpRight size={13}/></a><a className="widget-link" href="https://www.toyota.com.au/-/media/toyota/main-site/vehicle-hubs/rav4/files/20260512_gto009809_rav4_spec_table.pdf" target="_blank" rel="noreferrer">2026 TOYOTA SPECS <ArrowUpRight size={13}/></a>{pickup&&<button className="widget-action" onClick={()=>onDay(pickup.day)}>Pickup stop · day {pickup.day} <ArrowRight size={14}/></button>}{rentalReturn&&<button className="widget-action" onClick={()=>onDay(rentalReturn.day)}>Return stop · day {rentalReturn.day} <ArrowRight size={14}/></button>}</article>
       <article className="profile-widget road-widget"><div className="widget-top"><Label>THE ROAD RULES</Label><ShieldCheck size={20}/></div><h3>Drive the long way, <em>safely.</em></h3><ul><li>NSW is one hour ahead of Queensland during this trip; the hour returns northbound.</li><li>NSW double demerits for specified offences run 24 Dec 2026–3 Jan 2027. The 19–22 Dec Sydney drive is before that period.</li><li>Queensland applies double points year-round to specified repeat offences within 12 months.</li><li>Check child-seat rules, rest breaks and current road signs.</li></ul><a className="widget-link" href="https://www.transport.nsw.gov.au/roadsafety/topics-tips/demerit-points" target="_blank" rel="noreferrer">NSW ROAD SAFETY <ArrowUpRight size={13}/></a><a className="widget-link" href="https://www.qld.gov.au/transport/safety/fines/demerit/double" target="_blank" rel="noreferrer">QLD DOUBLE DEMERITS <ArrowUpRight size={13}/></a><button className="widget-action" onClick={onGuide}>Open field guide <ArrowRight size={14}/></button></article>
     </div>}
     {profile==='guragam'&&<div className="profile-grid planner-grid">
@@ -70,11 +80,12 @@ export function ProfileDashboard({selectedDay,onDay,onRoute,onGuide,onSync,onAI,
       <PrivateNotes/>
     </div>}
     {profile==='uncle'&&<div className="profile-grid uncle-grid">
-      <article className="profile-widget airport-widget"><div className="widget-top"><Label>THE WARM WELCOME</Label><MapPin size={20}/></div><h3>Airport pickup.</h3><div className="airport-time"><strong>5:30</strong><span>PM · MON 14 DEC<br/>BRISBANE AIRPORT</span></div><p>Original planned arrival in Brisbane; confirm the flight, terminal and meeting point with the family. Departure is on 5 January; confirm the flight time.</p><p className="widget-status">Arrival stop in the planner: {arrival?`day ${arrival.day}`:'removed'}. Changes here do not alter the flight.</p><button className="widget-action" onClick={()=>onDay(1)}>See arrival day <ArrowRight size={14}/></button><button className="widget-action" onClick={()=>onDay(23)}>See departure day <ArrowRight size={14}/></button></article>
+      <article className="profile-widget airport-widget"><div className="widget-top"><Label>THE WARM WELCOME</Label><MapPin size={20}/></div><h3>Airport pickup.</h3><div className="airport-time"><strong>ARRIVAL</strong><span>{logistics.flights.arrivalInfo}</span></div><p>Shared arrival: {logistics.flights.arrivalInfo}. Shared departure: {logistics.flights.departureInfo}. Confirm the flight, terminal and meeting point with the family.</p><p className="widget-status">Arrival stop in the planner: {arrival?`day ${arrival.day}`:'removed'}. Changes here do not alter the flight.</p>{arrival&&<button className="widget-action" onClick={()=>onDay(arrival.day)}>See arrival stop · day {arrival.day} <ArrowRight size={14}/></button>}{departure&&<button className="widget-action" onClick={()=>onDay(departure.day)}>See departure stop · day {departure.day} <ArrowRight size={14}/></button>}</article>
       <article className="profile-widget convoy-widget"><div className="widget-top"><Label>IN THE SAME CONVOY</Label><Navigation size={20}/></div><h3>Keep the crew close.</h3><p>Agree on the meeting point and rest stops before setting off. Don’t use a phone while driving.</p>{pings.length?<div className="convoy-pings">{pings.map(ping=><p key={ping.id}><MessageCircle size={13}/><span>{String(ping.data.message)}</span></p>)}</div>:<p className="widget-status">No family pings yet.</p>}<button className="widget-action" onClick={onFamily}>Open family updates <ArrowRight size={14}/></button></article>
       <article className="profile-widget"><div className="widget-top"><Label>ALL TOGETHER NOW</Label><UsersRound size={20}/></div><h3>The group highlights.</h3><p>Gold Coast days, the Sydney chapter and the last family goodbye—find the moments we share.</p><button className="widget-action" onClick={()=>onDay(11)}>Gold Coast · day 11 <ArrowRight size={14}/></button><button className="widget-action" onClick={()=>onDay(7)}>Sydney · day 7 <ArrowRight size={14}/></button></article>
     </div>}
     {!['dad','guragam','mom','uncle'].includes(profile)&&<div className="profile-grid"><article className="profile-widget"><div className="widget-top"><Label>YOUR FAMILY FIELD GUIDE</Label><BookOpen size={20}/></div><h3>Come along for the ride.</h3><p>Explore the days, share a family update or ask Aggu’s AI for a little help.</p><div className="widget-buttons"><button className="btn btn-primary" onClick={()=>onDay(selectedDay)}>Explore the days <ArrowRight size={15}/></button><button className="btn btn-outline" onClick={onAI}>Ask Aggu’s AI</button></div></article></div>}
+    <div className="profile-grid"><ChangeHistory author={activeProfile?.name||'Family'}/></div>
     <p className="profile-disclaimer">This view follows the selected device profile. Profiles are labels, not accounts or access controls.</p>
   </section>;
 }

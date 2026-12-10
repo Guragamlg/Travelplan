@@ -2,6 +2,7 @@ import {photoIsExcluded,photoIdentityKeys} from './photo-identity';
 import {safeSharedEvent} from './validate-shared-event';
 import {usedPhotoKeys, type ResolvedPlacePhoto} from './place-photos';
 import type {Place} from './trip';
+import {privatePlaceLookup} from './logistics-privacy';
 
 function candidate(value:unknown):ResolvedPlacePhoto|null{
   if(!value||typeof value!=='object')return null;
@@ -15,6 +16,7 @@ function candidate(value:unknown):ResolvedPlacePhoto|null{
   return {url:p.url,source:p.source,credit:p.credit,license:p.license,licenseUrl,sha1:p.sha1,alt:p.alt,caption:p.caption,illustrative:false};
 }
 export async function findPlacePhoto(place:string,location:string,stops:ReadonlyArray<Place>,signal?:AbortSignal):Promise<ResolvedPlacePhoto|null>{
+  if(privatePlaceLookup(place,location))throw new Error('Private or accommodation details cannot be sent to photo search.');
   const exclude=usedPhotoKeys(stops);
   const response=await fetch('/api/place-photo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({place,location,exclude}),signal});
   if(!response.ok)throw new Error('Photo lookup unavailable. You can add the stop without one.');

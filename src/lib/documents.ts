@@ -1,11 +1,34 @@
 'use client';
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
-import { chapters, days, mapsUrl, type Day, type Place } from './trip';
+import { chapters, mapsUrl, type Day, type Place } from './trip';
 import { allTripStops, currentDayAlert, stopsForDay, visibleDayNotes, visibleExpenses } from './trip-events';
+import { projectedDays, projectedLogistics } from './trip-dynamic';
+import { checklistItems, sharedChecklistLists } from './checklists';
 import type { TripEvent } from './storage';
 import {placePhoto} from './place-photos';
+import { omitPrivateLogistics, privateAccommodationName, PRIVATE_DETAILS_OMITTED } from './logistics-privacy';
 
+// Dedicated private fields are never passed to exporters. For older shared
+// history, also omit addresses and redact private-looking free text. Detection
+// cannot identify every secret: shared fields must not be used for them.
+function exportPlace<T extends Place>(place:T):T {
+  const name=omitPrivateLogistics(place.name);
+  return {...place,name,note:omitPrivateLogistics(place.note),address:undefined,
+    coordinates:privateAccommodationName(place.name)||name===PRIVATE_DETAILS_OMITTED?undefined:place.coordinates};
+}
+function exportDay(day:Day):Day {
+  return {...day,title:omitPrivateLogistics(day.title),location:omitPrivateLogistics(day.location),intro:omitPrivateLogistics(day.intro),
+    ...(day.subtitle?{subtitle:omitPrivateLogistics(day.subtitle)}:{}),...(day.summaryNotes?{summaryNotes:omitPrivateLogistics(day.summaryNotes)}:{}),
+    ...(day.weatherTip?{weatherTip:omitPrivateLogistics(day.weatherTip)}:{}),...(day.driveWarning?{driveWarning:omitPrivateLogistics(day.driveWarning)}:{}),
+    ...(day.alert?{alert:omitPrivateLogistics(day.alert)}:{}),places:day.places.map(exportPlace)};
+}
+function exportMapUrl(place:Place):string|null {
+  if(privateAccommodationName(place.name)||omitPrivateLogistics(place.name)===PRIVATE_DETAILS_OMITTED)return null;
+  return mapsUrl(place.name,place.coordinates);
+}
+const exportOverview=(day:Day)=>day.subtitle||(day.locationUnverified?'The original day outline needs review for the changed area.':day.intro);
+const exportPace=(day:Day)=>day.locationUnverified?'Location and time zone unverified':day.pace;
 const escapeICS = (value: string) => value.replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
 function foldICS(line: string):string {
   const encoder = new TextEncoder();
@@ -20,10 +43,12 @@ function foldICS(line: string):string {
   return chunks.join('\r\n');
 }
 export function calendarText(day: Day, sharedNotes:string[]=[]): string {
+  day=exportDay(day);sharedNotes=sharedNotes.map(omitPrivateLogistics);
+  const alert=currentDayAlert(day,day.places);
   const start = day.date.replaceAll('-', '');
   const endDate = new Date(`${day.date}T12:00:00Z`); endDate.setUTCDate(endDate.getUTCDate() + 1);
   const end = endDate.toISOString().slice(0, 10).replaceAll('-', '');
-  const description = `${day.intro}${day.alert?`\n\nPlanning note: ${day.alert}`:''}\n\n${day.places.map(place => `${'legacy' in place&&place.legacy===true?'[Previous plan: review] ':''}${place.time?`${place.time} `:''}${place.name}: ${place.note}`).join('\n')}${sharedNotes.length?`\n\nShared notes:\n${sharedNotes.join('\n')}`:''}\n\nTimes and opening hours can change.`;
+  const description = `${day.locationUnverified?'Location and time zone unverified.\n\n':''}${exportOverview(day)}${day.summaryNotes?`\n\n${day.summaryNotes}`:''}${day.weatherTip?`\nWeather: ${day.weatherTip}`:''}${day.driveWarning?`\nDriving: ${day.driveWarning}`:''}${alert?`\n\n${day.locationUnverified?'Original plan note; review':'Planning note'}: ${alert}`:''}\n\n${day.places.map(place => `${'legacy' in place&&place.legacy===true?'[Previous plan: review] ':''}${place.time?`${place.time} `:''}${place.name}: ${place.note}`).join('\n')}${sharedNotes.length?`\n\nShared notes:\n${sharedNotes.join('\n')}`:''}\n\nTimes and opening hours can change.`;
   return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//The Long Way//Family Road Trip//EN','CALSCALE:GREGORIAN','BEGIN:VEVENT',
     `UID:longway-day-${day.number}-${start}@family-trip`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')}`,
     `DTSTART;VALUE=DATE:${start}`, `DTEND;VALUE=DATE:${end}`, `SUMMARY:${escapeICS(`Day ${day.number}: ${day.title}`)}`,
@@ -138,20 +163,40 @@ export function createTripPDF(events:TripEvent[] = [],photos:PdfPhotoData = {}):
   const doc=new jsPDF({compress:false});makeCover(doc);doc.addPage();const w=writer(doc);
   w.line('THE JOURNEY AT A GLANCE',9,true,[101,116,83]);w.gap(3);
   w.line('A coast full of stories.',27,false,[31,68,53],{font:'times'});
-  w.line('A day-by-day plan with family-added stops, shared day notes and a spending total. Expense details, pings, private notes, private addresses and document ticks are not included.',10);w.gap(3);
-  const projection=allTripStops(events);
-  const expenses=visibleExpenses(events);if(expenses.length)w.line(`Recorded shared spending: A$${expenses.reduce((sum,event)=>sum+Number(event.data.amount),0).toFixed(2)} (${expenses.length} entries)`,10,true);w.gap(5);
-  for(const chapter of chapters){w.line(`${String(chapter.id).padStart(2,'0')}  ${chapter.dates}  |  ${chapter.title}  |  ${chapter.location}`,10,true);}
+  w.line('A day-by-day plan with family-added stops, shared day notes and lists, and spending totals. Expense details, pings, private notes, private addresses and document ticks are not included.',10);w.gap(3);
+  const projection=allTripStops(events).map(exportPlace),tripDays=projectedDays(events).map(exportDay),logistics=projectedLogistics(events);
+  const expenses=visibleExpenses(events),spent=expenses.filter(item=>item.data.planned!==true),planned=expenses.filter(item=>item.data.planned===true);
+  if(spent.length)w.line(`Recorded shared spending: A$${spent.reduce((sum,event)=>sum+Number(event.data.amount),0).toFixed(2)} (${spent.length} entries)`,10,true);
+  if(planned.length)w.line(`Ticket budget estimates (not purchases): A$${planned.reduce((sum,event)=>sum+Number(event.data.amount),0).toFixed(2)}`,10,true);
+  w.line(`Family: ${logistics.familyHeadcount.adults} adults, ${logistics.familyHeadcount.teens} teens, ${logistics.familyHeadcount.kids} children; ${logistics.familyHeadcount.cars} cars.`,9);
+  w.line(`General home area: ${omitPrivateLogistics(logistics.homeBase.area)}. Changing it does not move existing stops.`,9);
+  w.line(`Flights: ${omitPrivateLogistics(logistics.flights.arrivalInfo)} | ${omitPrivateLogistics(logistics.flights.departureInfo)}`,9);
+  w.line(`Rental: ${omitPrivateLogistics(logistics.rentalCar.vehicle)}; ${omitPrivateLogistics(logistics.rentalCar.pickupBranch)} ${omitPrivateLogistics(logistics.rentalCar.pickupTime)}; return ${omitPrivateLogistics(logistics.rentalCar.returnBranch)} ${omitPrivateLogistics(logistics.rentalCar.returnTime)}.`,9);
+  w.line(`Sydney stay: ${omitPrivateLogistics(logistics.sydneyAirbnb.name)}; ${omitPrivateLogistics(logistics.sydneyAirbnb.checkIn)} to ${omitPrivateLogistics(logistics.sydneyAirbnb.checkOut)}.`,9);
+  if(logistics.hotel.name)w.line(`Hotel: ${omitPrivateLogistics(logistics.hotel.name)}; ${omitPrivateLogistics(logistics.hotel.checkIn)} to ${omitPrivateLogistics(logistics.hotel.checkOut)}.`,9);
+  w.line('Planner details do not change reservations. Private addresses, host notes and booking references are not included.',8);w.gap(5);
+  const checks=checklistItems(events);
+  const lists=sharedChecklistLists.map(([id,label])=>({label,items:checks.filter(item=>item.list===id)})).filter(list=>list.items.length);
+  if(lists.length){
+    w.line('SHARED CHECKLISTS',9,true,[101,116,83]);
+    for(const list of lists){w.line(list.label,9,true);for(const item of list.items)w.line(`[${item.done?'x':' '}] ${omitPrivateLogistics(item.item)}`,9,false,[72,85,75],{indent:3});}
+    w.line('Shared lists only; device-only document ticks are not included.',8);w.gap(5);
+  }
+  w.line('ORIGINAL CHAPTER THEMES - SEE CURRENT DAYS BELOW',9,true,[101,116,83]);
+  for(const chapter of chapters){
+    w.line(`${String(chapter.id).padStart(2,'0')}  ${chapter.dates}  |  ${chapter.title}  |  ${chapter.location}`,10,true);
+    for(const day of tripDays.filter(item=>item.chapter===chapter.id&&item.locationUnverified))w.line(`Changed day ${day.number} area: ${day.location} (unverified).`,9);
+  }
   w.gap(5);w.line('Plans and prices can change. Confirm opening hours and access with each venue; follow current road signs and official advice.',9,false,[101,116,83]);
   for(const chapter of chapters){
     doc.addPage();const section=writer(doc);
     section.line(`CHAPTER ${String(chapter.id).padStart(2,'0')}  /  ${chapter.dates}`,9,true,[153,113,73]);
     section.gap(3);section.line(chapter.title,26,false,[31,68,53],{font:'times'});
-    section.line(`${chapter.location}  |  ${chapter.days}`,10,true,[101,116,83]);section.line(chapter.description,10);section.gap(5);section.rule();
-    const chapterDays=days.filter(item=>item.chapter===chapter.id);
+    section.line(`ORIGINAL THEME: ${chapter.location}  |  ${chapter.days}`,10,true,[101,116,83]);section.line(chapter.description,10);section.line('The dated days below reflect the current plan.',9);section.gap(5);section.rule();
+    const chapterDays=tripDays.filter(item=>item.chapter===chapter.id);
     for(const [dayIndex,day] of chapterDays.entries()){
       const projectedPlaces=stopsForDay(projection,day.number),first=projectedPlaces[0];
-      const dayTitle=`DAY ${day.number} | ${day.date} | ${day.title}`,dayMeta=`${day.location}  |  ${day.pace}`;
+      const dayTitle=`DAY ${day.number} | ${day.date} | ${day.title}`,dayMeta=`${day.location}  |  ${exportPace(day)}`;
       let firstHeight=0;
       if(first){
         const title=`${first.legacy?'[PREVIOUS PLAN - REVIEW]  ':''}${first.time?`${first.time}  `:''}${first.name}${first.free?' [FREE]':''}`;
@@ -159,10 +204,14 @@ export function createTripPDF(events:TripEvent[] = [],photos:PdfPhotoData = {}):
         firstHeight=section.measure(title,9,true,{indent:3})+section.measure(first.note,9,false,{indent:3})+(details?section.measure(details,9,false,{indent:3}):0)+photoHeight(section,day,first,photos,60,37)+3;
       }
       // Avoid leaving a day heading on a page without any of its stops.
-      section.ensure(Math.min(245,section.measure(dayTitle,11,true)+section.measure(dayMeta,9,true)+section.measure(day.intro,9)+2+firstHeight));
+      section.ensure(Math.min(245,section.measure(dayTitle,11,true)+section.measure(dayMeta,9,true)+section.measure(exportOverview(day),9)+2+firstHeight));
       section.line(dayTitle,11,true,[31,68,53]);
       section.line(dayMeta,9,true,[153,113,73]);
-      section.line(day.intro,9);section.gap(2);
+      section.line(exportOverview(day),9);
+      if(day.summaryNotes)section.line(day.summaryNotes,9);
+      if(day.weatherTip)section.line(`WEATHER: ${day.weatherTip}`,9);
+      if(day.driveWarning)section.line(`DRIVING: ${day.driveWarning}`,9,true,[150,94,48]);
+      section.gap(2);
       for(const place of projectedPlaces){
         const title=`${place.legacy?'[PREVIOUS PLAN - REVIEW]  ':''}${place.time?`${place.time}  `:''}${place.name}${place.free?' [FREE]':''}`;
         const details=[place.address,place.estimatedCostAud!==undefined?`Estimate: A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' | ');
@@ -172,8 +221,8 @@ export function createTripPDF(events:TripEvent[] = [],photos:PdfPhotoData = {}):
         if(place.address||place.estimatedCostAud!==undefined)section.line([place.address,place.estimatedCostAud!==undefined?`Estimate: A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' | '),9,false,[72,85,75],{indent:3});
         addPhoto(section,day,place,photos);section.gap(2);
       }
-      for(const note of visibleDayNotes(events,day.number))section.line(`SHARED NOTE: ${String(note.data.note)}`,9,false,[72,85,75],{indent:3});
-      const alert=currentDayAlert(day,projectedPlaces);if(alert)section.line(`PLANNING NOTE: ${alert}`,9,true,[150,94,48]);
+      for(const note of visibleDayNotes(events,day.number))section.line(`SHARED NOTE: ${omitPrivateLogistics(String(note.data.note))}`,9,false,[72,85,75],{indent:3});
+      const alert=currentDayAlert(day,projectedPlaces);if(alert)section.line(`${day.locationUnverified?'ORIGINAL PLAN NOTE - REVIEW':'PLANNING NOTE'}: ${alert}`,9,true,[150,94,48]);
       // The next chapter starts on a new page; a trailing separator can otherwise
       // create an empty page when the last stop ends near the bottom margin.
       if(dayIndex<chapterDays.length-1){section.gap(3);section.rule(false);}
@@ -182,16 +231,19 @@ export function createTripPDF(events:TripEvent[] = [],photos:PdfPhotoData = {}):
   addFooters(doc);return doc;
 }
 export async function downloadTripPDF(events:TripEvent[] = []) {
-  const projection=allTripStops(events),pairs=days.flatMap(day=>stopsForDay(projection,day.number).map(place=>({day,place})));
+  const projection=allTripStops(events),pairs=projectedDays(events).flatMap(day=>stopsForDay(projection,day.number).map(place=>({day,place})));
   createTripPDF(events,await loadPdfPhotos(pairs)).save('the-long-way-master-itinerary.pdf');
 }
 export function createDayPDF(day:Day,events:TripEvent[] = [],photos:PdfPhotoData = {}):jsPDF {
-  const doc=new jsPDF({compress:false}),w=writer(doc),projection=allTripStops(events),places=stopsForDay(projection,day.number);
+  day=exportDay(projectedDays(events)[day.number-1]||day);
+  const doc=new jsPDF({compress:false}),w=writer(doc),projection=allTripStops(events).map(exportPlace),places=stopsForDay(projection,day.number);
   doc.setFillColor(29,58,50);doc.rect(0,0,210,11,'F');
   w.line('THE LONG WAY  /  DAY NOTE',9,true,[101,116,83]);w.gap(3);
   w.line(`Day ${day.number}: ${day.title}`,25,false,[31,68,53],{font:'times'});
-  w.line(`${day.date}  |  ${day.location}  |  ${day.pace}`,9,true,[153,113,73]);w.gap(3);
-  w.line(day.intro,10);const alert=currentDayAlert(day,places);if(alert)w.line(`PLANNING NOTE: ${alert}`,9,true,[150,94,48]);w.gap(3);w.rule();
+  w.line(`${day.date}  |  ${day.location}  |  ${exportPace(day)}`,9,true,[153,113,73]);w.gap(3);
+  w.line(exportOverview(day),10);
+  if(day.summaryNotes)w.line(day.summaryNotes,9);if(day.weatherTip)w.line(`WEATHER: ${day.weatherTip}`,9);if(day.driveWarning)w.line(`DRIVING: ${day.driveWarning}`,9,true,[150,94,48]);
+  const alert=currentDayAlert(day,places);if(alert)w.line(`${day.locationUnverified?'ORIGINAL PLAN NOTE - REVIEW':'PLANNING NOTE'}: ${alert}`,9,true,[150,94,48]);w.gap(3);w.rule();
   for(const place of places){
     const title=`${place.legacy?'[PREVIOUS PLAN - REVIEW]  ':''}${place.time?`${place.time}  `:''}${place.name}${place.free?' [FREE]':''}`;
     const details=[place.address,place.estimatedCostAud!==undefined?`Estimate: A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' | ');
@@ -199,9 +251,11 @@ export function createDayPDF(day:Day,events:TripEvent[] = [],photos:PdfPhotoData
     w.line(title,11,true,[31,68,53]);
     w.line(place.note,10,false,[72,85,75]);
     if(place.address||place.estimatedCostAud!==undefined)w.line([place.address,place.estimatedCostAud!==undefined?`Estimate: A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' | '),9);
-    addPhoto(w,day,place,photos,100,55);w.line('Open this place in Maps (online)',8,false,[37,111,92],{indent:3,link:mapsUrl(place.name,place.coordinates)});w.gap(2);w.rule();
+    addPhoto(w,day,place,photos,100,55);const url=exportMapUrl(place);
+    if(url)w.line('Open this place in Maps (online)',8,false,[37,111,92],{indent:3,link:url});
+    else w.line('Private accommodation location is not included.',8,false,[72,85,75],{indent:3});w.gap(2);w.rule();
   }
-  for(const note of visibleDayNotes(events,day.number))w.line(`SHARED NOTE: ${String(note.data.note)}`,9,false,[72,85,75]);
+  for(const note of visibleDayNotes(events,day.number))w.line(`SHARED NOTE: ${omitPrivateLogistics(String(note.data.note))}`,9,false,[72,85,75]);
   w.line('Hours, prices, access and map results are not verified. Confirm before travel.',9,true,[150,94,48]);
   addFooters(doc);return doc;
 }
@@ -215,7 +269,8 @@ function drawQr(doc:jsPDF,url:string,x:number,y:number,size:number){
   for(let row=0;row<qr.size;row++)for(let col=0;col<qr.size;col++)if(qr.get(row,col))doc.rect(x+(col+quiet)*cell,y+(row+quiet)*cell,cell+.03,cell+.03,'F');
 }
 export function createPlacePDF(day: Day, place: Place, photos:PdfPhotoData = {}): jsPDF {
-  const doc=new jsPDF({compress:false}),w=writer(doc),url=mapsUrl(place.name,place.coordinates);
+  const url=exportMapUrl(place);day=exportDay(day);place=exportPlace(place);
+  const doc=new jsPDF({compress:false}),w=writer(doc);
   doc.setFillColor(29,58,50);doc.rect(0,0,210,11,'F');
   w.line('THE LONG WAY  /  PLACE NOTE',9,true,[101,116,83]);w.gap(5);
   w.line(place.name,25,false,[31,68,53],{font:'times'});
@@ -223,13 +278,16 @@ export function createPlacePDF(day: Day, place: Place, photos:PdfPhotoData = {})
   w.line('THE LITTLE DETAILS',9,true,[101,116,83]);w.gap(2);w.line(place.note,11);
   if(place.time||place.address||place.estimatedCostAud!==undefined)w.line([place.time,place.address,place.estimatedCostAud!==undefined?`Estimate: A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' | '),10);w.gap(5);
   w.line(place.free?'Marked as free to visit. Check current conditions.':'Tickets, prices and opening hours are not verified. Check before visiting.',10,true,[150,94,48]);
-  if(day.alert){w.gap(3);w.line(`DAY NOTE: ${day.alert}`,9,false,[72,85,75]);}
+  if(day.locationUnverified)w.line('Location and time zone unverified; confirm before travel.',9,true,[150,94,48]);
+  if(day.alert){w.gap(3);w.line(`${day.locationUnverified?'ORIGINAL DAY NOTE - REVIEW':'DAY NOTE'}: ${day.alert}`,9,false,[72,85,75]);}
   w.gap(3);addPhoto(w,day,place,photos,115,60);
-  w.gap(8);w.ensure(54);const y=w.getY();drawQr(doc,url,16,y,38);
-  doc.setFont('helvetica','bold');doc.setFontSize(10);doc.setTextColor(31,68,53);doc.text('Open this place in Maps',61,y+9);
-  doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(72,85,75);
-  const explanation=doc.splitTextToSize('Scan the code or tap this link. Google Maps requires a connection; verify the result before travel.',120);
-  doc.text(explanation,61,y+17);doc.setTextColor(37,111,92);doc.textWithLink('OPEN GOOGLE MAPS',61,y+32,{url});
+  if(url){
+    w.gap(8);w.ensure(54);const y=w.getY();drawQr(doc,url,16,y,38);
+    doc.setFont('helvetica','bold');doc.setFontSize(10);doc.setTextColor(31,68,53);doc.text('Open this place in Maps',61,y+9);
+    doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(72,85,75);
+    const explanation=doc.splitTextToSize('Scan the code or tap this link. Google Maps requires a connection; verify the result before travel.',120);
+    doc.text(explanation,61,y+17);doc.setTextColor(37,111,92);doc.textWithLink('OPEN GOOGLE MAPS',61,y+32,{url});
+  }else{w.gap(4);w.line('Private accommodation locations are not included in this export.',9);}
   doc.setTextColor(104,121,108);doc.setFontSize(8);doc.text('The map result is a planning aid, not verified navigation.',16,278);
   addFooters(doc);return doc;
 }

@@ -5,6 +5,7 @@ import {resetDevelopmentLimits} from '../src/lib/api-security';
 import {agguContext} from '../src/lib/aggu-context';
 import {allTripStops} from '../src/lib/trip-events';
 import {encodeStopChange,DAY_NOTE_TARGET} from '../src/lib/trip-mutations';
+import {encodeDaySummary} from '../src/lib/trip-dynamic-schema';
 import type {TripEvent} from '../src/lib/storage';
 
 const base={profile:'dad',selectedDay:1,stops:[{id:'base-1-0',day:1,name:'Brisbane Airport'}],history:[],override:false};
@@ -37,7 +38,7 @@ test('semantic relevance and off-topic questions both reach Gemini with all 23 l
   const events=[ev('place-picnic','place',{day:8,name:'Family picnic',note:'Bring water',free:true},1),
     ev('remove-bondi','note',encodeStopChange(8,{op:'delete',id:'plan2-08-bondi'}),2),
     ev('day-note-picnic','note',{day:8,target:DAY_NOTE_TARGET,note:'Meet at noon'},3),
-    ev('expense-picnic','expense',{day:8,description:'Parking',category:'Transport',amount:10},4)];
+    ev('expense-picnic','expense',{day:8,description:'Parking',category:'Transport',amount:10,paidBy:'Dad',cardUsed:'Travel card',notes:'Paid at exit'},4)];
   const trip=agguContext(allTripStops(events),events,1,'21st december'),seen:string[]=[];
   globalThis.fetch=async (url,init)=>{
     assert.ok(!String(url).includes('test-server-key'));assert.equal(new Headers(init?.headers).get('x-goog-api-key'),'test-server-key');
@@ -47,6 +48,7 @@ test('semantic relevance and off-topic questions both reach Gemini with all 23 l
     assert.equal(context.calendar[0].date,'2026-12-14');assert.equal(context.calendar[22].date,'2027-01-05');
     assert.equal(context.calendar[7].location,'Sydney / Blue Mountains');assert.ok(context.calendar[7].stops.some((s:any)=>s.name==='Family picnic'&&s.note==='Bring water'));
     assert.ok(!context.calendar[7].stops.some((s:any)=>s.id==='plan2-08-bondi'));assert.equal(context.sharedDayNotes[0].text,'Meet at noon');assert.equal(context.expenses[0].amount,10);
+    assert.equal(context.expenses[0].paidBy,'Dad');assert.equal(context.expenses[0].cardUsed,'Travel card');assert.equal(context.expenses[0].notes,'Paid at exit');
     assert.ok(sent.contents.some((turn:any)=>turn.parts.some((part:any)=>part.text==='We are discussing the trip.')));
     assert.ok(!('temperature' in sent.generationConfig));assert.ok(!('thinkingBudget' in sent.generationConfig));
     const last=sent.contents.flatMap((turn:any)=>turn.parts).at(-1).text as string;seen.push(last.split('Current user question: ').at(-1)!);
@@ -59,6 +61,19 @@ test('semantic relevance and off-topic questions both reach Gemini with all 23 l
     }
     assert.deepEqual(seen,['What are we doing on 21st december','What should I wear?','What about the following morning?','Solve my algebra homework']);
   }finally{globalThis.fetch=oldFetch;restore();}
+});
+test('a changed day area does not send the original state or time zone as current facts',async()=>{
+  const restore=environment({GEMINI_API_KEY:'test-key'}),oldFetch=globalThis.fetch;
+  const events:TripEvent[]=[{id:'changed-area-example',kind:'note',createdAt:'2026-12-01T00:00:00Z',data:encodeDaySummary(4,{region:'Northern Beaches',subtitle:'A slower morning'})}];
+  globalThis.fetch=async (_url,init)=>{
+    const sent=JSON.parse(String(init?.body)),day=currentContext(sent).calendar[3];
+    assert.equal(day.location,'Northern Beaches');assert.equal(day.locationUnverified,true);assert.equal(day.state,undefined);
+    assert.equal(day.intro,undefined);assert.equal(day.pace,undefined);assert.ok(day.originalPlanIntro);assert.equal(day.subtitle,'A slower morning');
+    assert.match(sent.systemInstruction.parts[0].text,/state and local time zone need verification/);
+    return answer('Check the location and local time zone.');
+  };
+  try{const trip=agguContext(allTripStops(events),events,4,'Show day 4');assert.equal((await (await call({...base,...trip,message:'Show day 4'})).json()).provider,'Gemini');}
+  finally{globalThis.fetch=oldFetch;restore();}
 });
 test('hosted attraction questions include only relevant qualified research and source links',async()=>{
   const restore=environment({GEMINI_API_KEY:'test-key'}),oldFetch=globalThis.fetch;let calls=0;
@@ -112,28 +127,49 @@ test('hosted AI uses a dedicated distributed limiter without requiring or checki
   try{const ok=await (await call({...base,message:'show day 1'})).json();assert.equal(ok.provider,'Gemini');assert.equal(dbCalls,1);assert.equal(providerCalls,1);}
   finally{globalThis.fetch=oldFetch;restore();}
 });
-test('Gemini tool proposals are one-shot, validated, tied to visible IDs and gated by intent',async()=>{
-  const restore=environment({GEMINI_API_KEY:'test-server-key'}),oldFetch=globalThis.fetch;let calls=0;
+test('Gemini stages multiple calls and preserves exact call IDs, names and thought signatures',async()=>{
+  const restore=environment({GEMINI_API_KEY:'test-server-key'}),oldFetch=globalThis.fetch;let count=0;
   globalThis.fetch=async (_url,init)=>{
-    calls++;const sent=JSON.parse(String(init?.body));assert.ok(sent.tools[0].functionDeclarations[0].parametersJsonSchema);
-    assert.ok(!JSON.stringify(sent.contents).includes('functionResponse'));assert.ok(!JSON.stringify(sent.contents).includes('thoughtSignature'));
-    return Response.json({candidates:[{content:{parts:[{thoughtSignature:'opaque-provider-signature',functionCall:{id:'call-123',name:'remove_itinerary_stop',args:{stopId:'base-1-0'}}}]}}]});
+    count++;const sent=JSON.parse(String(init?.body));assert.ok(sent.tools[0].functionDeclarations[0].parametersJsonSchema);
+    if(count===1)return Response.json({candidates:[{content:{parts:[
+      {thoughtSignature:'opaque-provider-signature',functionCall:{id:'call-remove',name:'remove_itinerary_stop',args:{stopId:'base-1-0'}}},
+      {functionCall:{id:'call-add',name:'add_itinerary_stop',args:{dayNumber:2,title:'Picnic'}}},
+    ]}}]});
+    const model=sent.contents.at(-2),responses=sent.contents.at(-1);
+    assert.equal(model.parts[0].thoughtSignature,'opaque-provider-signature');
+    assert.deepEqual(responses.parts.map((part:any)=>[part.functionResponse.id,part.functionResponse.name]),[['call-remove','remove_itinerary_stop'],['call-add','add_itinerary_stop']]);
+    assert.ok(responses.parts.every((part:any)=>part.functionResponse.response.status==='staged'));
+    return answer('Ready to review.');
   };
   try{
-    const nonmutating=await (await call({...base,message:'Tell me about Brisbane airport'})).json();assert.equal(nonmutating.toolCall,undefined);
-    const negated=await (await call({...base,message:"Don't remove Brisbane airport"})).json();assert.equal(negated.toolCall,undefined);
-    const missing=await (await call({...base,stops:[],message:'Remove Brisbane airport'})).json();assert.equal(missing.toolCall,undefined);
-    const mutating=await (await call({...base,message:'Could we take Brisbane airport off the trip?'})).json();assert.equal(mutating.toolCall?.name,'remove_itinerary_stop');assert.equal(mutating.provider,'Gemini');
-    assert.ok(!JSON.stringify(mutating).includes('opaque-provider-signature'));assert.equal(calls,4);
+    const result=await (await call({...base,message:'Remove the airport stop and add a picnic on day 2'})).json();
+    assert.equal(result.provider,'Gemini');assert.deepEqual(result.toolCalls.map((item:any)=>item.name),['remove_itinerary_stop','add_itinerary_stop']);
+    assert.equal(result.toolCall,undefined);assert.ok(!JSON.stringify(result).includes('opaque-provider-signature'));assert.equal(count,2);
   }finally{globalThis.fetch=oldFetch;restore();}
 });
-test('provider safety blocks and multiple tool calls are not disguised as local fallback',async()=>{
+test('Gemini retries malformed calls but returns no partial proposal if correction fails',async()=>{
+  const restore=environment({GEMINI_API_KEY:'test-key'}),oldFetch=globalThis.fetch;let count=0;
+  globalThis.fetch=async (_url,init)=>{
+    count++;const sent=JSON.parse(String(init?.body));
+    if(count===1)return Response.json({candidates:[{content:{parts:[{functionCall:{id:'bad-id',name:'add_itinerary_stop',args:{dayNumber:24,title:'Park'}}}]}}]});
+    if(count===2){const response=sent.contents.at(-1).parts[0].functionResponse;assert.equal(response.id,'bad-id');assert.equal(response.name,'add_itinerary_stop');assert.match(response.response.error,/not staged/i);
+      return Response.json({candidates:[{content:{parts:[{thoughtSignature:'next-signature',functionCall:{id:'fixed-id',name:'add_itinerary_stop',args:{dayNumber:2,title:'Park'}}}]}}]});}
+    const response=sent.contents.at(-1).parts[0].functionResponse;assert.equal(response.id,'fixed-id');assert.equal(response.response.status,'staged');return answer('Ready.');
+  };
+  try{
+    const result=await (await call({...base,message:'Add a park on day 2'})).json();assert.equal(result.toolCall?.args.dayNumber,2);assert.equal(count,3);
+    count=0;globalThis.fetch=async()=>{count++;return Response.json({candidates:[{content:{parts:[{functionCall:{name:'add_itinerary_stop',args:{dayNumber:24,title:'Park'}}}]}}]});};
+    const failed=await (await call({...base,message:'Add a park on day 2'})).json();assert.equal(failed.toolCall,undefined);assert.equal(failed.toolCalls,undefined);assert.equal(count,5);assert.match(failed.reply,/nothing was changed/i);
+  }finally{globalThis.fetch=oldFetch;restore();}
+});
+test('provider safety blocks and duplicate or non-affirmative tool calls do not make changes',async()=>{
   const restore=environment({GEMINI_API_KEY:'test-key'}),oldFetch=globalThis.fetch;
   try{
     globalThis.fetch=async()=>Response.json({promptFeedback:{blockReason:'SAFETY'}});
     const blocked=await (await call({...base,message:'Tell me about Brisbane'})).json();assert.equal(blocked.unavailable,undefined);assert.match(blocked.reply,/safety filter/i);
-    globalThis.fetch=async()=>Response.json({candidates:[{content:{parts:[{functionCall:{name:'remove_itinerary_stop',args:{stopId:'base-1-0'}}},{functionCall:{name:'remove_itinerary_stop',args:{stopId:'base-1-0'}}}]}}]});
-    const many=await (await call({...base,message:'Remove the airport stop'})).json();assert.equal(many.toolCall,undefined);assert.match(many.reply,/one change at a time/i);
+    let count=0;globalThis.fetch=async()=>{count++;return Response.json({candidates:[{content:{parts:[{functionCall:{name:'remove_itinerary_stop',args:{stopId:'base-1-0'}}},{functionCall:{name:'remove_itinerary_stop',args:{stopId:'base-1-0'}}}]}}]});};
+    const duplicate=await (await call({...base,message:'Remove the airport stop'})).json();assert.equal(duplicate.toolCall,undefined);assert.equal(duplicate.toolCalls,undefined);assert.equal(count,5);
+    count=0;const nonmutating=await (await call({...base,message:'Tell me about Brisbane airport'})).json();assert.equal(nonmutating.toolCalls,undefined);assert.equal(count,5);
   }finally{globalThis.fetch=oldFetch;restore();}
 });
 test('Gemini tries the requested model chain in order with the alternate Google key',async()=>{
@@ -173,4 +209,62 @@ test('upstream status and safe reason are logged without raw errors or credentia
     assert.deepEqual(result.diagnostic,{provider:'Gemini',code:'credentials',status:400,reason:'API_KEY_INVALID'});assert.match(result.reason,/credentials or project permissions/);
     assert.match(logs[0],/API_KEY_INVALID/);assert.match(logs[0],/400/);assert.ok(!JSON.stringify(result).includes('private-test-key'));assert.ok(!logs.join().includes('private-test-key'));
   }finally{globalThis.fetch=original;console.warn=oldWarn;restore();}
+});
+
+test('explicitly private logistics never reach a hosted provider, even in override mode',async()=>{
+  const restore=environment({GEMINI_API_KEY:'test-key'}),oldFetch=globalThis.fetch;let providerCalls=0;
+  globalThis.fetch=async()=>{providerCalls++;return answer('Unexpected');};
+  try{
+    for(const message of ['My Sydney Airbnb address is 123 Example Road','Save the booking reference AB12CD','Agam: the hotel host notes say the door code is 1234','My card number is 4111 1111 1111 1111','My CVV is 123']){
+      const result=await (await call({...base,message})).json();assert.equal(result.provider,'device-only');assert.match(result.reply,/not sent to an AI provider/i);
+    }
+    assert.equal(providerCalls,0);
+    const bad=await call({...base,message:'Update the trip',logistics:{sydneyAirbnb:{address:'123 Example Road'}}});assert.equal(bad.status,400);assert.equal(providerCalls,0);
+  }finally{globalThis.fetch=oldFetch;restore();}
+});
+test('hosted context drops stop addresses and conservatively masks private-looking shared text',async()=>{
+  const restore=environment({GEMINI_API_KEY:'test-key'}),oldFetch=globalThis.fetch;
+  globalThis.fetch=async (_url,init)=>{
+    const sent=JSON.parse(String(init?.body)),text=JSON.stringify(sent),context=currentContext(sent);
+    assert.ok(!text.includes('123 Example Road'));assert.ok(!text.includes('SECRETREF'));
+    assert.equal(context.calendar[0].stops[0].address,undefined);
+    assert.equal(context.sharedDayNotes[0].text,'[Private details omitted]');
+    assert.equal(context.familyNotes[0].message,'[Private details omitted]');
+    assert.equal(context.expenses[0].notes,'[Private details omitted]');
+    return answer('Ready.');
+  };
+  try{
+    const result=await (await call({...base,message:'Show the trip',stops:[{id:'base-1-0',day:1,name:'Brisbane Airport',address:'123 Example Road'}],
+      notes:[{day:1,text:'The booking reference is SECRETREF'}],familyNotes:[{message:'Host notes: SECRETREF',pinned:false}],
+      expenses:[{description:'Fuel',category:'Transport',amount:40,notes:'CVV SECRETREF'}],history:[{role:'user',text:'My Airbnb address is 123 Example Road'}]})).json();assert.equal(result.provider,'Gemini');
+  }finally{globalThis.fetch=oldFetch;restore();}
+});
+test('hosted context preserves app-generated references and redacts suspicious legacy IDs',async()=>{
+  const restore=environment({GEMINI_API_KEY:'test-key'}),oldFetch=globalThis.fetch;
+  const id='12345678-1234-4123-8123-123456789012-01',unsafe='5555555555554444';
+  globalThis.fetch=async (_url,init)=>{
+    const sent=JSON.parse(String(init?.body)),context=currentContext(sent);
+    assert.equal(context.calendar[0].stops[0].id,id);assert.equal(context.checklists[0].id,id);
+    assert.equal(context.expenses[0].id,'1791234567890-abc123-01');assert.equal(context.expenses[1].id,'[Private details omitted]');
+    assert.ok(!JSON.stringify(sent).includes(unsafe));return answer('Ready.');
+  };
+  try{
+    const result=await (await call({...base,message:'Show the plan',stops:[{id,day:1,name:'Lookout'}],
+      checklists:[{id,list:'packing',item:'Hats',done:false}],expenses:[
+        {id:'1791234567890-abc123-01',description:'Lunch',amount:20,category:'Food'},
+        {id:unsafe,description:'Legacy lunch',amount:15,category:'Food'},
+      ]})).json();assert.equal(result.provider,'Gemini');
+  }finally{globalThis.fetch=oldFetch;restore();}
+});
+test('read-only state inspection sends exact response IDs and does not propose a mutation',async()=>{
+  const restore=environment({GEMINI_API_KEY:'test-key'}),oldFetch=globalThis.fetch;let count=0;
+  globalThis.fetch=async (_url,init)=>{
+    count++;const sent=JSON.parse(String(init?.body));
+    if(count===1)return Response.json({candidates:[{content:{parts:[{thoughtSignature:'inspection-signature',functionCall:{id:'inspect-42',name:'inspect_trip_state',args:{scope:'day',dayNumber:1}}}]}}]});
+    const response=sent.contents.at(-1).parts[0].functionResponse;
+    assert.equal(response.id,'inspect-42');assert.equal(response.name,'inspect_trip_state');assert.equal(response.response.status,'read-only');assert.equal(response.response.data.calendar[0].number,1);
+    assert.equal(sent.contents.at(-2).parts[0].thoughtSignature,'inspection-signature');return answer('Day one is arrival day.');
+  };
+  try{const result=await (await call({...base,message:'Inspect day 1'})).json();assert.match(result.reply,/arrival day/);assert.equal(result.toolCalls,undefined);assert.equal(count,2);}
+  finally{globalThis.fetch=oldFetch;restore();}
 });
