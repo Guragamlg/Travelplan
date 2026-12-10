@@ -1,4 +1,0 @@
-PASS: real Gemini answered 21 December as Day 8 in Sydney / Blue Mountains without a room key.
-PASS: real Gemini gave a profile-tailored off-topic refusal.
-PASS: real open-topic answer, re-lock history cutoff and trip-only response.
-Assistant smoke exit: 0
