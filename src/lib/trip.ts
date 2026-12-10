@@ -1,9 +1,12 @@
+import {placePhotos} from '../data/placePhotos';
+
 export type PlaceKind = 'nature' | 'sight' | 'food' | 'activity' | 'logistics';
 export type Place = {
   /** Explicit, durable identity. Old index-based IDs are reused only for the same stop. */
   id?: string; name: string; note: string; kind: PlaceKind; free?: boolean;
   coordinates?: [number, number]; time?: string; address?: string; estimatedCostAud?: number;
   photoUrl?: string; photoSource?: string; photoCredit?: string; photoLicense?: string;
+  photoAlt?: string; photoCaption?: string; photoHash?: string; photoLicenseUrl?: string;
   /** Alternative choices are shown as pins, but not connected as a mandatory route. */
   routeOption?: boolean;
 };
@@ -15,7 +18,11 @@ export type Day = {
 
 type PlaceOptions = { time?: string; routeOption?: boolean };
 const p = (id:string, name:string, note:string, kind:PlaceKind, coordinates:[number,number], free=false, options:PlaceOptions={}):Place =>
-  ({id,name,note,kind,coordinates,free,...options});
+  ({id,name,note,kind,coordinates,free,...options,...(placePhotos[id]?{
+    photoUrl:placePhotos[id].localUrl,photoSource:placePhotos[id].source,photoCredit:placePhotos[id].credit,
+    photoLicense:placePhotos[id].license,photoLicenseUrl:placePhotos[id].licenseUrl,photoAlt:placePhotos[id].alt,
+    photoCaption:placePhotos[id].caption,photoHash:placePhotos[id].sha1,
+  }:{})});
 
 // All points are approximate planning pins, not entrances or navigation directions.
 const home:[number,number]=[-27.674,152.746];

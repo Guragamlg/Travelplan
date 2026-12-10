@@ -98,6 +98,19 @@ try{
   },downloaded.brisbane);
   assert.equal(missing,404,'missing snapshot resources must not fall back to the live provider');
   assert.equal(await page.getByText(/Some detailed map resources are unavailable/).count(),0);
+  // Select a day whose first pin is in the saved area. The renderer centers on
+  // that pin; its popup should show the same offline image and attribution.
+  await page.locator('.map-side-card select').selectOption('3');
+  await page.waitForTimeout(900);
+  const canvas=page.locator('.maplibregl-canvas'),box=await canvas.boundingBox();assert.ok(box);
+  await canvas.click({position:{x:box.width/2,y:box.height/2}});
+  const popup=page.locator('.maplibregl-popup-content').filter({hasText:'Hertz Ipswich Downtown'});await popup.waitFor({timeout:10000});
+  assert.match(await popup.textContent(),/Hertz Ipswich Downtown/);
+  assert.match(await popup.textContent(),/not our rental car or branch/);assert.match(await popup.textContent(),/Day 3\./);
+  assert.equal(await popup.locator('img').getAttribute('src'),'/places/base-3-0.jpg');
+  await popup.getByRole('button',{name:/Expand photo/}).click();
+  const dialog=page.getByRole('dialog',{name:'Hertz Ipswich Downtown'});await dialog.waitFor();
+  assert.match(await dialog.textContent(),/LuvsMG481.*CC BY-SA 4\.0/);await dialog.getByRole('button',{name:'Close'}).click();
   assert.deepEqual(errors,[]);
-  console.log(`Offline MapLibre browser test passed: ${downloaded.manifest.tiles} synthetic tiles, pinned styles/sprites/glyphs, cross-tab lock and offline reload.`);
+  console.log(`Offline MapLibre browser test passed: ${downloaded.manifest.tiles} synthetic tiles, pinned styles/sprites/glyphs, cross-tab lock, offline reload and attributed photo popup.`);
 }finally{await context.close();await browser.close();}

@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { chapters, days, mapsUrl, type Day, type Place } from './trip';
 import { allTripStops, currentDayAlert, stopsForDay, visibleDayNotes, visibleExpenses } from './trip-events';
 import type { TripEvent } from './storage';
+import {placePhoto} from './place-photos';
 
 const escapeICS = (value: string) => value.replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
 function foldICS(line: string):string {
@@ -43,16 +44,73 @@ function pdfText(text:string){return text.replace(/[–—]/g,'-').replace(/[‘
 function writer(doc: jsPDF) {
   let y = 24; const width = doc.internal.pageSize.getWidth();
   const ensure=(height:number)=>{if(y+height>273){doc.addPage();y=24;}};
-  const line = (text: string, size = 10, bold = false, color: [number, number, number] = [48, 61, 54], options?:{indent?:number; font?:'helvetica'|'times'}) => {
+  const line = (text: string, size = 10, bold = false, color: [number, number, number] = [48, 61, 54], options?:{indent?:number; font?:'helvetica'|'times'; link?:string}) => {
     const indent=options?.indent||0;
     doc.setFont(options?.font||'helvetica', bold ? 'bold' : 'normal');doc.setFontSize(size);doc.setTextColor(...color);
     const rows:string[] = doc.splitTextToSize(pdfText(text),width - 32 - indent);
     const height=size*.43+1;
-    for(const row of rows){ensure(height);doc.text(row,16+indent,y);y+=height;}
+    for(const row of rows){ensure(height);if(options?.link)doc.textWithLink(row,16+indent,y,{url:options.link});else doc.text(row,16+indent,y);y+=height;}
     y+=1;
   };
-  const rule=()=>{ensure(7);doc.setDrawColor(217,225,216);doc.line(16,y,width-16,y);y+=6;};
-  return {line,ensure,rule,gap:(amount=4)=>{y+=amount;},getY:()=>y};
+  const measure=(text:string,size=10,bold=false,options?:{indent?:number;font?:'helvetica'|'times'})=>{
+    doc.setFont(options?.font||'helvetica',bold?'bold':'normal');doc.setFontSize(size);
+    return doc.splitTextToSize(pdfText(text),width-32-(options?.indent||0)).length*(size*.43+1)+1;
+  };
+  const rule=(allowNewPage=true)=>{
+    if(!allowNewPage&&y+7>273)return;
+    ensure(7);doc.setDrawColor(217,225,216);doc.line(16,y,width-16,y);y+=6;
+  };
+  const imageHeight=(data:Uint8Array|undefined,maxWidth:number,maxHeight:number)=>{
+    if(!data)return 0;try{const props=doc.getImageProperties(data);if(!props.width||!props.height)return 0;return props.height*Math.min(maxWidth/props.width,maxHeight/props.height)+4;}catch{return 0;}
+  };
+  const image=(data:Uint8Array|undefined,maxWidth:number,maxHeight:number,indent=3)=>{
+    if(!data)return false;
+    try{
+      const props=doc.getImageProperties(data);if(!props.width||!props.height)return false;
+      const scale=Math.min(maxWidth/props.width,maxHeight/props.height),w=props.width*scale,h=props.height*scale;
+      ensure(h+4);doc.addImage(data,props.fileType,16+indent,y,w,h);y+=h+4;return true;
+    }catch{return false;}
+  };
+  return {line,measure,ensure,rule,image,imageHeight,gap:(amount=4)=>{y+=amount;},getY:()=>y};
+}
+/** Bytes are passed in explicitly so the document builders remain synchronous and
+ * testable; download actions load local cached files or an approved remote photo. */
+export type PdfPhotoData=Record<string,Uint8Array>;
+async function loadPdfPhotos(pairs:ReadonlyArray<{day:Day;place:Place}>):Promise<PdfPhotoData>{
+  const urls=[...new Set(pairs.map(({day,place})=>{const photo=placePhoto(day,place);return photo?.localUrl||photo?.url;}).filter((url):url is string=>!!url))];
+  const result:PdfPhotoData={};let next=0;
+  const worker=async()=>{for(;;){const index=next++;if(index>=urls.length)return;const url=urls[index],controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+    try{
+      const response=await fetch(url,{signal:controller.signal});
+      if(!response.ok||!/^image\//i.test(response.headers.get('content-type')||'')||Number(response.headers.get('content-length')||0)>8_000_000)continue;
+      const bytes=new Uint8Array(await response.arrayBuffer());if(bytes.length>=100&&bytes.length<=8_000_000)result[url]=bytes;
+    }catch{/* Missing or uncached remote images are explicitly labelled in the PDF. */}finally{clearTimeout(timer);}
+  }};
+  await Promise.all(Array.from({length:Math.min(6,urls.length)},worker));return result;
+}
+function photoHeight(w:ReturnType<typeof writer>,day:Day,place:Place,photos:PdfPhotoData,maxWidth:number,maxHeight:number){
+  const photo=placePhoto(day,place);if(!photo)return w.measure('PHOTO UNAVAILABLE',8,true,{indent:3});
+  const imageHeight=w.imageHeight(photos[photo.localUrl||photo.url],maxWidth,maxHeight);
+  const credit=`Photo: ${photo.credit} | ${photo.license} | Wikimedia | resized`;
+  const source=`Source: ${new URL(photo.source).href}`;
+  return (imageHeight||w.measure('Photo unavailable in this export.',8,true,{indent:3}))+
+    w.measure(photo.caption,8,true,{indent:3})+w.measure(credit,7,false,{indent:3})+w.measure(source,7,false,{indent:3})+
+    (photo.licenseUrl?w.measure(`Licence: ${photo.licenseUrl}`,7,false,{indent:3}):0);
+}
+function addPhoto(w:ReturnType<typeof writer>,day:Day,place:Place,photos:PdfPhotoData,maxWidth=60,maxHeight=37){
+  // Keep an image, its explanation and attribution together where they fit.
+  w.ensure(Math.min(photoHeight(w,day,place,photos,maxWidth,maxHeight),245));
+  const photo=placePhoto(day,place);
+  if(!photo){w.line('PHOTO UNAVAILABLE',8,true,[101,116,83],{indent:3});return;}
+  const drawn=w.image(photos[photo.localUrl||photo.url],maxWidth,maxHeight);
+  if(!drawn)w.line('Photo unavailable in this export.',8,true,[101,116,83],{indent:3});
+  w.line(photo.caption,8,true,[72,85,75],{indent:3});
+  w.line(`Photo: ${photo.credit} | ${photo.license} | Wikimedia | resized`,7,false,[72,85,75],{indent:3});
+  // Print full source and licence URLs as well as embedding link annotations so
+  // attribution remains useful on paper and in offline electronic copies.
+  const source=new URL(photo.source).href;
+  w.line(`Source: ${source}`,7,false,[72,85,75],{indent:3,link:source});
+  if(photo.licenseUrl)w.line(`Licence: ${photo.licenseUrl}`,7,false,[72,85,75],{indent:3,link:photo.licenseUrl});
 }
 function addFooters(doc:jsPDF){
   const count=doc.getNumberOfPages(),width=doc.internal.pageSize.getWidth(),height=doc.internal.pageSize.getHeight();
@@ -76,7 +134,7 @@ function makeCover(doc:jsPDF){
   doc.text('A planning guide, not turn-by-turn navigation.',18,height-36);
   doc.text('Check hours, tickets, road conditions and bookings before travel.',18,height-29);
 }
-export function createTripPDF(events:TripEvent[] = []): jsPDF {
+export function createTripPDF(events:TripEvent[] = [],photos:PdfPhotoData = {}): jsPDF {
   const doc=new jsPDF({compress:false});makeCover(doc);doc.addPage();const w=writer(doc);
   w.line('THE JOURNEY AT A GLANCE',9,true,[101,116,83]);w.gap(3);
   w.line('A coast full of stories.',27,false,[31,68,53],{font:'times'});
@@ -90,30 +148,73 @@ export function createTripPDF(events:TripEvent[] = []): jsPDF {
     section.line(`CHAPTER ${String(chapter.id).padStart(2,'0')}  /  ${chapter.dates}`,9,true,[153,113,73]);
     section.gap(3);section.line(chapter.title,26,false,[31,68,53],{font:'times'});
     section.line(`${chapter.location}  |  ${chapter.days}`,10,true,[101,116,83]);section.line(chapter.description,10);section.gap(5);section.rule();
-    for(const day of days.filter(item=>item.chapter===chapter.id)){
-      section.ensure(34);section.line(`DAY ${day.number} | ${day.date} | ${day.title}`,11,true,[31,68,53]);
-      section.line(`${day.location}  |  ${day.pace}`,9,true,[153,113,73]);
+    const chapterDays=days.filter(item=>item.chapter===chapter.id);
+    for(const [dayIndex,day] of chapterDays.entries()){
+      const projectedPlaces=stopsForDay(projection,day.number),first=projectedPlaces[0];
+      const dayTitle=`DAY ${day.number} | ${day.date} | ${day.title}`,dayMeta=`${day.location}  |  ${day.pace}`;
+      let firstHeight=0;
+      if(first){
+        const title=`${first.legacy?'[PREVIOUS PLAN - REVIEW]  ':''}${first.time?`${first.time}  `:''}${first.name}${first.free?' [FREE]':''}`;
+        const details=[first.address,first.estimatedCostAud!==undefined?`Estimate: A$${first.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' | ');
+        firstHeight=section.measure(title,9,true,{indent:3})+section.measure(first.note,9,false,{indent:3})+(details?section.measure(details,9,false,{indent:3}):0)+photoHeight(section,day,first,photos,60,37)+3;
+      }
+      // Avoid leaving a day heading on a page without any of its stops.
+      section.ensure(Math.min(245,section.measure(dayTitle,11,true)+section.measure(dayMeta,9,true)+section.measure(day.intro,9)+2+firstHeight));
+      section.line(dayTitle,11,true,[31,68,53]);
+      section.line(dayMeta,9,true,[153,113,73]);
       section.line(day.intro,9);section.gap(2);
-      const projectedPlaces=stopsForDay(projection,day.number);
       for(const place of projectedPlaces){
-        section.ensure(14);section.line(`${place.legacy?'[PREVIOUS PLAN - REVIEW]  ':''}${place.time?`${place.time}  `:''}${place.name}${place.free?' [FREE]':''}`,9,true,[48,61,54],{indent:3});
+        const title=`${place.legacy?'[PREVIOUS PLAN - REVIEW]  ':''}${place.time?`${place.time}  `:''}${place.name}${place.free?' [FREE]':''}`;
+        const details=[place.address,place.estimatedCostAud!==undefined?`Estimate: A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' | ');
+        section.ensure(Math.min(245,section.measure(title,9,true,{indent:3})+section.measure(place.note,9,false,{indent:3})+(details?section.measure(details,9,false,{indent:3}):0)+photoHeight(section,day,place,photos,60,37)+3));
+        section.line(title,9,true,[48,61,54],{indent:3});
         section.line(place.note,9,false,[72,85,75],{indent:3});
         if(place.address||place.estimatedCostAud!==undefined)section.line([place.address,place.estimatedCostAud!==undefined?`Estimate: A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' | '),9,false,[72,85,75],{indent:3});
+        addPhoto(section,day,place,photos);section.gap(2);
       }
       for(const note of visibleDayNotes(events,day.number))section.line(`SHARED NOTE: ${String(note.data.note)}`,9,false,[72,85,75],{indent:3});
       const alert=currentDayAlert(day,projectedPlaces);if(alert)section.line(`PLANNING NOTE: ${alert}`,9,true,[150,94,48]);
-      section.gap(3);section.rule();
+      // The next chapter starts on a new page; a trailing separator can otherwise
+      // create an empty page when the last stop ends near the bottom margin.
+      if(dayIndex<chapterDays.length-1){section.gap(3);section.rule(false);}
     }
   }
   addFooters(doc);return doc;
 }
-export function downloadTripPDF(events:TripEvent[] = []) { createTripPDF(events).save('the-long-way-master-itinerary.pdf'); }
+export async function downloadTripPDF(events:TripEvent[] = []) {
+  const projection=allTripStops(events),pairs=days.flatMap(day=>stopsForDay(projection,day.number).map(place=>({day,place})));
+  createTripPDF(events,await loadPdfPhotos(pairs)).save('the-long-way-master-itinerary.pdf');
+}
+export function createDayPDF(day:Day,events:TripEvent[] = [],photos:PdfPhotoData = {}):jsPDF {
+  const doc=new jsPDF({compress:false}),w=writer(doc),projection=allTripStops(events),places=stopsForDay(projection,day.number);
+  doc.setFillColor(29,58,50);doc.rect(0,0,210,11,'F');
+  w.line('THE LONG WAY  /  DAY NOTE',9,true,[101,116,83]);w.gap(3);
+  w.line(`Day ${day.number}: ${day.title}`,25,false,[31,68,53],{font:'times'});
+  w.line(`${day.date}  |  ${day.location}  |  ${day.pace}`,9,true,[153,113,73]);w.gap(3);
+  w.line(day.intro,10);const alert=currentDayAlert(day,places);if(alert)w.line(`PLANNING NOTE: ${alert}`,9,true,[150,94,48]);w.gap(3);w.rule();
+  for(const place of places){
+    const title=`${place.legacy?'[PREVIOUS PLAN - REVIEW]  ':''}${place.time?`${place.time}  `:''}${place.name}${place.free?' [FREE]':''}`;
+    const details=[place.address,place.estimatedCostAud!==undefined?`Estimate: A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' | ');
+    w.ensure(Math.min(245,w.measure(title,11,true)+w.measure(place.note,10)+(details?w.measure(details,9):0)+photoHeight(w,day,place,photos,100,55)+14));
+    w.line(title,11,true,[31,68,53]);
+    w.line(place.note,10,false,[72,85,75]);
+    if(place.address||place.estimatedCostAud!==undefined)w.line([place.address,place.estimatedCostAud!==undefined?`Estimate: A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' | '),9);
+    addPhoto(w,day,place,photos,100,55);w.line('Open this place in Maps (online)',8,false,[37,111,92],{indent:3,link:mapsUrl(place.name,place.coordinates)});w.gap(2);w.rule();
+  }
+  for(const note of visibleDayNotes(events,day.number))w.line(`SHARED NOTE: ${String(note.data.note)}`,9,false,[72,85,75]);
+  w.line('Hours, prices, access and map results are not verified. Confirm before travel.',9,true,[150,94,48]);
+  addFooters(doc);return doc;
+}
+export async function downloadDayPDF(day:Day,events:TripEvent[] = []){
+  const pairs=stopsForDay(allTripStops(events),day.number).map(place=>({day,place}));
+  createDayPDF(day,events,await loadPdfPhotos(pairs)).save(`day-${day.number}-itinerary.pdf`);
+}
 function drawQr(doc:jsPDF,url:string,x:number,y:number,size:number){
   const qr=QRCode.create(url,{errorCorrectionLevel:'M'}).modules,quiet=4,cell=size/(qr.size+quiet*2);
   doc.setFillColor(255,255,255);doc.rect(x,y,size,size,'F');doc.setFillColor(31,68,53);
   for(let row=0;row<qr.size;row++)for(let col=0;col<qr.size;col++)if(qr.get(row,col))doc.rect(x+(col+quiet)*cell,y+(row+quiet)*cell,cell+.03,cell+.03,'F');
 }
-export function createPlacePDF(day: Day, place: Place): jsPDF {
+export function createPlacePDF(day: Day, place: Place, photos:PdfPhotoData = {}): jsPDF {
   const doc=new jsPDF({compress:false}),w=writer(doc),url=mapsUrl(place.name,place.coordinates);
   doc.setFillColor(29,58,50);doc.rect(0,0,210,11,'F');
   w.line('THE LONG WAY  /  PLACE NOTE',9,true,[101,116,83]);w.gap(5);
@@ -123,15 +224,15 @@ export function createPlacePDF(day: Day, place: Place): jsPDF {
   if(place.time||place.address||place.estimatedCostAud!==undefined)w.line([place.time,place.address,place.estimatedCostAud!==undefined?`Estimate: A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' | '),10);w.gap(5);
   w.line(place.free?'Marked as free to visit. Check current conditions.':'Tickets, prices and opening hours are not verified. Check before visiting.',10,true,[150,94,48]);
   if(day.alert){w.gap(3);w.line(`DAY NOTE: ${day.alert}`,9,false,[72,85,75]);}
-  if(place.photoSource){w.gap(3);w.line(`Photo credit: ${place.photoCredit||'Wikimedia'} / ${place.photoLicense||'see source'}`,8);}
+  w.gap(3);addPhoto(w,day,place,photos,115,60);
   w.gap(8);w.ensure(54);const y=w.getY();drawQr(doc,url,16,y,38);
   doc.setFont('helvetica','bold');doc.setFontSize(10);doc.setTextColor(31,68,53);doc.text('Open this place in Maps',61,y+9);
   doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(72,85,75);
   const explanation=doc.splitTextToSize('Scan the code or tap this link. Google Maps requires a connection; verify the result before travel.',120);
   doc.text(explanation,61,y+17);doc.setTextColor(37,111,92);doc.textWithLink('OPEN GOOGLE MAPS',61,y+32,{url});
   doc.setTextColor(104,121,108);doc.setFontSize(8);doc.text('The map result is a planning aid, not verified navigation.',16,278);
-  return doc;
+  addFooters(doc);return doc;
 }
-export function downloadPlacePDF(day: Day, place: Place) {
-  createPlacePDF(day, place).save(`day-${day.number}-${place.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.pdf`);
+export async function downloadPlacePDF(day: Day, place: Place) {
+  createPlacePDF(day, place,await loadPdfPhotos([{day,place}])).save(`day-${day.number}-${place.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.pdf`);
 }

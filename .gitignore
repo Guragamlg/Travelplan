@@ -12,3 +12,6 @@ coverage/
 
 # Temporary test assets
 .arena/
+
+# Local photo research and audit output
+.photo-work/

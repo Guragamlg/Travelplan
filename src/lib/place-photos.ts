@@ -1,4 +1,6 @@
 import type { Day, Place } from './trip';
+import { placePhotos } from '../data/placePhotos';
+import { photoIdentityKeys } from './photo-identity';
 
 type PhotoInfo = {name:string; caption:string; alt:string};
 const photos:Record<string, PhotoInfo> = {
@@ -21,21 +23,38 @@ const photos:Record<string, PhotoInfo> = {
   taronga:{name:'taronga',caption:'TARONGA, SYDNEY',alt:'Two koalas photographed at Taronga'},
 };
 export function dayPhoto(day:Day):PhotoInfo { return photos[day.image] || photos.coast; }
-export function placePhoto(day:Day, place:Place):PhotoInfo {
-  const name=place.name.toLowerCase();
-  if (name.includes('south bank') || name.includes('streets beach')) return photos.southbank;
-  if (name.includes('bondi')) return photos.bondi;
-  if (name.includes('taronga')) return photos.taronga;
-  if (name.includes('opera house')) return photos.opera;
-  if (name.includes('manly ferry')) return photos.ferry;
-  if (name.includes('kiama')) return photos.kiama;
-  if (name.includes('tamborine')) return photos.tamborine;
-  if (name.includes('surfers paradise') || name.includes('skypoint')) return photos.surfers;
-  if (name.includes('three sisters') || name.includes('echo point')) return photos.mountains;
-  if (name.includes('cape byron')) return photos.byron;
-  if (name.includes('burleigh heads')) return photos.coast;
-  if (name.includes('sand dunes')) return photos.dunes;
-  if (name.includes('fireworks')) return photos.fireworks;
-  // A caption explicitly identifies the real image instead of implying it shows the particular stop.
-  return dayPhoto(day);
+
+export type ResolvedPlacePhoto = {
+  url:string; localUrl?:string; source:string; credit:string; license:string; licenseUrl?:string;
+  alt:string; caption:string; illustrative:boolean; focus?:string; sha1?:string;
+};
+/** Resolve by durable identity, not by day, category or a fuzzy name match. A
+ * renamed stop intentionally has no stale image. */
+export function licenseLink(license:string):string|undefined {
+  const match=license.match(/^CC BY(-SA)? ([234]\.[05])$/i);
+  if(match)return `https://creativecommons.org/licenses/by${match[1]?'-sa':''}/${match[2]}/`;
+  if(license==='CC0')return 'https://creativecommons.org/publicdomain/zero/1.0/';
+  return undefined;
+}
+function sourceTitle(source:string):string {
+  try{return decodeURIComponent(new URL(source).pathname.replace(/^\/wiki\/File:/i,'')).replace(/_/g,' ').replace(/\.[a-z0-9]+$/i,'');}catch{return 'Wikimedia image';}
+}
+export function placePhoto(_day:Day,place:Place):ResolvedPlacePhoto|null {
+  const built=place.id?placePhotos[place.id]:undefined;
+  if(built)return place.name===built.stopName?built:null;
+  if(!place.photoUrl||!place.photoSource||!place.photoCredit||!place.photoLicense)return null;
+  return {url:place.photoUrl,source:place.photoSource,credit:place.photoCredit,license:place.photoLicense,
+    licenseUrl:place.photoLicenseUrl||licenseLink(place.photoLicense),sha1:place.photoHash,alt:place.photoAlt||`Suggested photo: ${sourceTitle(place.photoSource)}`,
+    caption:place.photoCaption||`Suggested · ${sourceTitle(place.photoSource)} · verify match`,illustrative:false};
+}
+/** All visible stop identities are sent as exclusions, not just the current day.
+ * This also catches different thumbnail sizes of the same Commons file. */
+export function usedPhotoKeys(stops:ReadonlyArray<Place>):string[]{
+  const keys=new Set<string>(Object.values(placePhotos).flatMap(photoIdentityKeys));
+  for(const stop of stops){
+    const built=stop.id?placePhotos[stop.id]:undefined;
+    const info=built&&stop.name===built.stopName?built:stop.photoUrl?{url:stop.photoUrl,source:stop.photoSource,sha1:stop.photoHash}:null;
+    if(info)for(const key of photoIdentityKeys(info))keys.add(key);
+  }
+  return [...keys];
 }

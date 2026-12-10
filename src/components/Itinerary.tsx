@@ -1,26 +1,21 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ArrowUpRight, CalendarPlus, Camera, Check, ChevronDown, CircleDollarSign, CloudSun, Download, ExternalLink, MapPin, Pencil, Plus, Search, SlidersHorizontal, UtensilsCrossed, X } from 'lucide-react';
-import { chapters, COFFS_OVERNIGHT_NOTE, dayByNumber, days, mapsUrl, type Day, type Place } from '@/lib/trip';
-import { downloadCalendar, downloadPlacePDF, downloadTripPDF } from '@/lib/documents';
+import { ArrowLeft, ArrowRight, ArrowUpRight, CalendarPlus, Check, CloudSun, Download, ExternalLink, MapPin, Pencil, Plus, Search, SlidersHorizontal, UtensilsCrossed, X } from 'lucide-react';
+import { chapters, COFFS_OVERNIGHT_NOTE, dayByNumber, days, mapsUrl } from '@/lib/trip';
+import { downloadCalendar, downloadDayPDF, downloadPlacePDF, downloadTripPDF } from '@/lib/documents';
 import { allTripStops, currentDayAlert, stopsForDay, visibleDayNotes, type TripStop } from '@/lib/trip-events';
 import { DAY_NOTE_TARGET, encodeEntryChange, encodeStopNote } from '@/lib/trip-mutations';
-import { dayPhoto, placePhoto } from '@/lib/place-photos';
+import { dayPhoto, placePhoto, type ResolvedPlacePhoto } from '@/lib/place-photos';
+import {findPlacePhoto,photoAlreadyUsed,photoEventFields} from '@/lib/place-photo-client';
+import {PlacePhoto,PhotoAttribution} from './PlacePhoto';
 import { useTrip } from './TripContext';
 import { Dialog, formatShortDate, Label, Photo } from './ui';
 import { RentalChecklist } from './RentalChecklist';
 import { CoPilot } from './CoPilot';
 
 type Nearby = {id:number; name:string; type:string; address:string; dietary:string[]; lat?:number; lon?:number};
-type RemotePhoto = {url:string;credit:string;license:string;source:string};
-type Enriched = {latitude:number|null; longitude:number|null; photo:RemotePhoto|null};
+type Enriched = {latitude:number|null; longitude:number|null};
 
-function StopPhoto({day,place}:{day:Day;place:Place}) {
-  const [failed,setFailed]=useState(false);
-  useEffect(()=>setFailed(false),[place.photoUrl]);
-  const info=placePhoto(day,place), remote=!!place.photoUrl && !failed;
-  return <div className="stop-photo">{remote?<img src={place.photoUrl} alt={`Wikipedia photo for ${place.name}`} loading="lazy" onError={()=>setFailed(true)}/>:<Photo name={info.name} alt={info.alt} loading="lazy"/>}<span>{remote?'WIKIPEDIA PHOTO':info.caption}</span></div>;
-}
 export function Itinerary({selected, onSelect, initialFree = false}:{selected:number; onSelect:(number:number)=>void; initialFree?:boolean}) {
   const {events, addEvent, online} = useTrip();
   const day = dayByNumber(selected);
@@ -33,6 +28,8 @@ export function Itinerary({selected, onSelect, initialFree = false}:{selected:nu
   useEffect(()=>()=>{lookupVersion.current++;},[]);
   const [lookup, setLookup] = useState(''); const [looking, setLooking] = useState(false);
   const [enriched, setEnriched] = useState<Enriched|null>(null); const [freeNew, setFreeNew] = useState(false);
+  const [suggestion,setSuggestion]=useState<ResolvedPlacePhoto|null>(null),[useSuggestion,setUseSuggestion]=useState(false);
+  const [exporting,setExporting]=useState(false),[exportStatus,setExportStatus]=useState('');
   const [copilot,setCopilot]=useState(false);
   const [nearbyOpen, setNearbyOpen] = useState(false); const [nearby, setNearby] = useState<Nearby[]>([]); const [nearbyStatus, setNearbyStatus] = useState('');
   const [weather, setWeather] = useState<{temperature?:number;uv?:number;code?:number;observedAt?:string}|null>(null); const [weatherError, setWeatherError] = useState(false);
@@ -54,14 +51,18 @@ export function Itinerary({selected, onSelect, initialFree = false}:{selected:nu
     fetch(`/api/weather?lat=${day.coordinates[0]}&lon=${day.coordinates[1]}`).then(response => {if (!response.ok) throw new Error(); return response.json();}).then(data => {if(active) setWeather(data);}).catch(()=>{if(active)setWeatherError(true);});
     return () => {active=false;};
   }, [day, online]);
-  const openEditor = (place:TripStop|'new') => {lookupVersion.current++; setLooking(false); setName(place === 'new' ? '' : place.name); setNote(place === 'new' ? '' : place.note); setLookup(''); setEnriched(null); setFreeNew(false); setEditing(place);};
+  const openEditor = (place:TripStop|'new') => {lookupVersion.current++; setLooking(false); setName(place === 'new' ? '' : place.name); setNote(place === 'new' ? '' : place.note); setLookup(''); setEnriched(null);setSuggestion(null);setUseSuggestion(false); setFreeNew(false); setEditing(place);};
+  const runExport=async(action:()=>Promise<void>)=>{setExporting(true);setExportStatus('Preparing the PDF and its available photos…');try{await action();setExportStatus('PDF downloaded. Any unavailable photos are labelled in the document.');}catch{setExportStatus('Could not create the PDF. Please try again.');}finally{setExporting(false);}};
   const saveEdit = () => {
     if (!name.trim()) return;
     if (editing === 'new') {
       const data:Record<string,string|number|boolean>={day:day.number,name:name.trim().slice(0,100),note:note.trim().slice(0,500) || 'Family-added stop.',free:freeNew};
       if (enriched && typeof enriched.latitude==='number' && typeof enriched.longitude==='number' && Number.isFinite(enriched.latitude) && Number.isFinite(enriched.longitude) && Math.abs(enriched.latitude)<=90 && Math.abs(enriched.longitude)<=180) { data.lat=enriched.latitude; data.lon=enriched.longitude; }
-      if (enriched?.photo) { data.photo=enriched.photo.url; data.photoSource=enriched.photo.source; data.photoCredit=enriched.photo.credit; data.photoLicense=enriched.photo.license; }
-      addEvent('place',data);
+      if(useSuggestion&&suggestion){
+        if(photoAlreadyUsed(suggestion,projectedStops)){setLookup('That photo is already used by another stop. Look up a different photo or save without one.');return;}
+        Object.assign(data,photoEventFields(suggestion));
+      }
+      try{addEvent('place',data);}catch(error){setLookup(error instanceof Error?error.message:'Could not save the stop.');return;}
     }
     else if (editing) {try{addEvent('note',encodeStopNote(day.number,editing.id,note.trim()),editing.revision,{id:editing.id,revision:editing.revision});}catch(error){setLookup(error instanceof Error?error.message:'Could not save the note.');return;}}
     setEditing(null);
@@ -69,18 +70,22 @@ export function Itinerary({selected, onSelect, initialFree = false}:{selected:nu
   const enrich = async () => {
     if (name.trim().length < 2) {setLookup('Enter a place name first.'); return;}
     const requested=name.trim(), version=++lookupVersion.current;
-    setLooking(true); setLookup('');
-    try {
-      const response = await fetch(`/api/enrich-place?q=${encodeURIComponent(requested)}`);
-      const result = await response.json();
-      if (version!==lookupVersion.current || currentName.current.trim()!==requested) return;
-      if (!response.ok) throw new Error(result.error || 'Could not look up this place.');
-      if (result.description) setNote(String(result.description).slice(0,500));
-      const p=result.photo;
-      const photo:RemotePhoto|null = p && typeof p.url==='string' && (p.url.startsWith('https://upload.wikimedia.org/') || p.url.startsWith('https://thumb.wikimedia.org/')) && p.url.length<=1000 && typeof p.source==='string' && (p.source.startsWith('https://commons.wikimedia.org/wiki/File:') || p.source.startsWith('https://en.wikipedia.org/wiki/File:')) && p.source.length<=1000 && typeof p.credit==='string' && p.credit.length<=300 && !!p.credit.trim() && typeof p.license==='string' && p.license.length<=100 && !!p.license.trim() ? p : null;
-      setEnriched({latitude:result.latitude,longitude:result.longitude,photo});
-      setLookup(`Found ${result.name}. Check the details before saving. Place and photo results can be approximate. A photo needs a connection the first time.`);
-    } catch (error) {if(version===lookupVersion.current)setLookup(error instanceof Error ? error.message : 'Place lookup unavailable.');} finally {if(version===lookupVersion.current)setLooking(false);}
+    setLooking(true);setLookup('');setSuggestion(null);setUseSuggestion(false);
+    const geo=fetch(`/api/enrich-place?q=${encodeURIComponent(requested)}`).then(async response=>{
+      const result=await response.json();if(!response.ok)throw new Error(result.error||'Place lookup unavailable.');return result;
+    });
+    const image=findPlacePhoto(requested,day.location,projectedStops);
+    const [geoResult,photoResult]=await Promise.allSettled([geo,image]);
+    if(version!==lookupVersion.current||currentName.current.trim()!==requested)return;
+    if(geoResult.status==='fulfilled'){
+      const result=geoResult.value;
+      if(result.description)setNote(String(result.description).slice(0,500));
+      setEnriched({latitude:result.latitude,longitude:result.longitude});
+    }else setEnriched(null);
+    const photo=photoResult.status==='fulfilled'?photoResult.value:null;
+    setSuggestion(photo);
+    setLookup(`${geoResult.status==='fulfilled'?`Found ${geoResult.value.name}. Check the details and pin before saving.`:'Place details unavailable; you can still add the stop.'} ${photo?'Review the suggested image below; it is optional.':'No verified photo suggestion is available. The stop will show Photo unavailable.'}`);
+    setLooking(false);
   };
   const findNearby = async () => {
     setNearbyOpen(true); setNearby([]); setNearbyStatus('Looking for nearby places…');
@@ -91,7 +96,8 @@ export function Itinerary({selected, onSelect, initialFree = false}:{selected:nu
     } catch (error) {setNearbyStatus(error instanceof Error ? error.message : 'Nearby search unavailable.');}
   };
   return <div className="content-wrap inner-page itinerary-page">
-    <div className="page-heading"><div><Label>THE WHOLE ADVENTURE <span className="label-dash">—</span> 14 DEC ’26 TO 05 JAN ’27</Label><h1>Day by <em>day.</em></h1><p>Twenty-three days, a thousand little moments. Here’s the plan.</p></div><button className="btn btn-outline" onClick={()=>downloadTripPDF(events)}><Download size={16}/> Master trip PDF</button></div>
+    <div className="page-heading"><div><Label>THE WHOLE ADVENTURE <span className="label-dash">—</span> 14 DEC ’26 TO 05 JAN ’27</Label><h1>Day by <em>day.</em></h1><p>Twenty-three days, a thousand little moments. Here’s the plan.</p></div><button className="btn btn-outline" disabled={exporting} onClick={()=>void runExport(()=>downloadTripPDF(events))}><Download size={16}/> {exporting?'Preparing PDF…':'Master trip PDF'}</button></div>
+    {exportStatus&&<p className="form-help" role="status">{exportStatus}</p>}
     <div className="chapter-picker" aria-label="Filter by chapter">
       <button className={chapter===0?'selected':''} onClick={()=>setChapter(0)}>All days <span>23</span></button>
       {chapters.map(c=><button key={c.id} className={chapter===c.id?'selected':''} onClick={()=>setChapter(c.id)}>{c.title}</button>)}
@@ -109,15 +115,15 @@ export function Itinerary({selected, onSelect, initialFree = false}:{selected:nu
           {dayAlert && <div className="alert-box"><span>!</span><div><strong>GOOD TO KNOW</strong><p>{dayAlert}</p>{day.number===18&&<a className="small-add" href="https://www.brisbane.qld.gov.au/events-arts-and-culture/what-s-on-in-brisbane/new-years-eve-fireworks" target="_blank" rel="noreferrer">Check Brisbane City Council <ArrowUpRight size={12}/></a>}</div></div>}
           {day.number===9&&<div className="overnight-option"><div><Label>FLEXIBLE BACKUP</Label><strong>Coffs Harbour overnight</strong><p>Add a shared note if you decide to break the drive. This may shift the next day.</p></div>{overnightNote?<button className="small-add" onClick={()=>addEvent('note',encodeEntryChange(9,{op:'delete',id:overnightNote.id}))}><Check size={14}/> Added · remove note</button>:<button className="small-add" onClick={()=>addEvent('note',{day:9,target:DAY_NOTE_TARGET,note:COFFS_OVERNIGHT_NOTE})}><Plus size={14}/> Add Coffs Harbour Overnight</button>}</div>}
           <RentalChecklist day={day.number}/><div className="stops-heading"><div><Label>ON TODAY’S LIST</Label><h4>{visiblePlaces.length} {visiblePlaces.length===1?'stop':'stops'} to explore</h4></div><button className="small-add" onClick={()=>openEditor('new')}><Plus size={15}/> Add a stop</button></div>
-          <div className="stops-list">{visiblePlaces.map((place,index)=><article className="stop-item" key={place.id}><div className="stop-marker"><span>{String(index+1).padStart(2,'0')}</span></div><div className="stop-copy"><div className="stop-title"><h5>{place.time?`${place.time} · `:''}{place.name}</h5>{place.free && <span className="free-badge">FREE</span>}</div><p>{place.note}</p>{place.legacy&&<p className="legacy-review">Recovered from the previous itinerary because the family edited it. Review its day and location before travelling.</p>}{(place.address||place.estimatedCostAud!==undefined)&&<p className="stop-extra">{[place.address,place.estimatedCostAud!==undefined?`Est. A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' · ')}</p>}<small className="hours-unverified">Hours &amp; availability not checked · confirm before travel</small><div className="stop-actions"><a href={mapsUrl(place.name,place.coordinates)} target="_blank" rel="noreferrer"><MapPin size={13}/> Maps <ExternalLink size={11}/></a><button onClick={()=>downloadPlacePDF(day,place)}><Download size={13}/> Place PDF</button><button onClick={()=>openEditor(place)}><Pencil size={12}/> Edit note</button></div>{place.photoSource&&<p className="attribution-line">Photo: <a href={place.photoSource} target="_blank" rel="noreferrer">{place.photoCredit} · {place.photoLicense}</a> / Wikimedia</p>}</div><StopPhoto day={day} place={place}/></article>)}{!visiblePlaces.length && <p className="empty-state">{freeOnly?'No free stops are marked for this day. Turn off the filter to see everything.':'No stops are currently planned for this day.'}</p>}</div>
+          <div className="stops-list">{visiblePlaces.map((place,index)=>{const photo=placePhoto(day,place);return <article className="stop-item" key={place.id}><div className="stop-marker"><span>{String(index+1).padStart(2,'0')}</span></div><div className="stop-copy"><div className="stop-title"><h5>{place.time?`${place.time} · `:''}{place.name}</h5>{place.free && <span className="free-badge">FREE</span>}</div><p>{place.note}</p>{place.legacy&&<p className="legacy-review">Recovered from the previous itinerary because the family edited it. Review its day and location before travelling.</p>}{(place.address||place.estimatedCostAud!==undefined)&&<p className="stop-extra">{[place.address,place.estimatedCostAud!==undefined?`Est. A$${place.estimatedCostAud.toFixed(2)}`:''].filter(Boolean).join(' · ')}</p>}<small className="hours-unverified">Hours &amp; availability not checked · confirm before travel</small><div className="stop-actions"><a href={mapsUrl(place.name,place.coordinates)} target="_blank" rel="noreferrer"><MapPin size={13}/> Maps <ExternalLink size={11}/></a><button disabled={exporting} onClick={()=>void runExport(()=>downloadPlacePDF(day,place))}><Download size={13}/> Place PDF</button><button onClick={()=>openEditor(place)}><Pencil size={12}/> Edit note</button></div>{photo&&<p className="attribution-line"><PhotoAttribution photo={photo}/></p>}</div><PlacePhoto day={day} place={place}/></article>;})}{!visiblePlaces.length && <p className="empty-state">{freeOnly?'No free stops are marked for this day. Turn off the filter to see everything.':'No stops are currently planned for this day.'}</p>}</div>
           {sharedNotes.length>0&&<section className="shared-day-notes"><Label>NOTES FROM THE FAMILY</Label><h4>Worth remembering.</h4>{sharedNotes.map(item=><p key={item.id}>{String(item.data.note)}</p>)}</section>}
-          <div className="day-actions"><button className="btn btn-outline" onClick={()=>setCopilot(true)}><MapPin size={16}/> Co-pilot mode</button><button className="btn btn-outline" onClick={findNearby}><UtensilsCrossed size={16}/> Hungry right now?</button><button className="btn btn-ghost" onClick={()=>downloadCalendar({...day,places:allPlaces},sharedNotes.map(item=>String(item.data.note)))}><CalendarPlus size={16}/> Calendar reminder</button></div>
+          <div className="day-actions"><button className="btn btn-outline" disabled={exporting} onClick={()=>void runExport(()=>downloadDayPDF(day,events))}><Download size={16}/> Day PDF</button><button className="btn btn-outline" onClick={()=>setCopilot(true)}><MapPin size={16}/> Co-pilot mode</button><button className="btn btn-outline" onClick={findNearby}><UtensilsCrossed size={16}/> Hungry right now?</button><button className="btn btn-ghost" onClick={()=>downloadCalendar({...day,places:allPlaces},sharedNotes.map(item=>String(item.data.note)))}><CalendarPlus size={16}/> Calendar reminder</button></div>
           <div className="day-pager"><button disabled={day.number===1} onClick={()=>onSelect(day.number-1)}><ArrowLeft size={16}/> Previous day</button><span>{String(day.number).padStart(2,'0')} / 23</span><button disabled={day.number===23} onClick={()=>onSelect(day.number+1)}>Next day <ArrowRight size={16}/></button></div>
         </div>
       </div>
     </div>
     {copilot&&<CoPilot day={day} places={allPlaces} onClose={()=>setCopilot(false)}/>}
-    {editing && <Dialog title={editing==='new'?'Add a little detour':'Edit this note'} subtitle="Saved on this phone first; share changes using offline QR or configured family sync." onClose={()=>setEditing(null)}><div className="form-stack"><label>Place name<input value={name} onChange={event=>{lookupVersion.current++;setLooking(false);setName(event.target.value);setEnriched(null);setLookup('');}} maxLength={100} disabled={editing!=='new'} placeholder="e.g. a favourite lookout"/></label>{editing==='new' && <button className="btn btn-outline align-start" onClick={enrich} disabled={looking || !online}><Search size={15}/>{looking?'Looking…':'Find place online'}</button>}{editing==='new'&&<p className="form-help">Online lookup sends the place name to Photon/OpenStreetMap and Wikipedia. Check the match before saving.</p>}{editing==='new'&&<label className="check-label"><input type="checkbox" checked={freeNew} onChange={event=>setFreeNew(event.target.checked)}/> Free to visit</label>}<label>Notes<textarea value={note} onChange={event=>setNote(event.target.value)} maxLength={500} rows={4} placeholder="Add a tip, time, or meeting point"/></label>{lookup && <p className="form-help">{lookup}</p>}{enriched?.photo&&<div className="enrich-preview"><img src={enriched.photo.url} alt="Place preview from Wikipedia"/><small>Image: <a href={enriched.photo.source} target="_blank" rel="noreferrer">{enriched.photo.credit} · {enriched.photo.license}</a> / Wikimedia. Verify the match.</small></div>}<button className="btn btn-primary" disabled={!name.trim()} onClick={saveEdit}><Check size={16}/> Save {editing==='new'?'stop':'note'}</button></div></Dialog>}
+    {editing && <Dialog title={editing==='new'?'Add a little detour':'Edit this note'} subtitle="Saved on this phone first; share changes using offline QR or configured family sync." onClose={()=>setEditing(null)}><div className="form-stack"><label>Place name<input value={name} onChange={event=>{lookupVersion.current++;setLooking(false);setName(event.target.value);setEnriched(null);setSuggestion(null);setUseSuggestion(false);setLookup('');}} maxLength={100} disabled={editing!=='new'} placeholder="e.g. a favourite lookout"/></label>{editing==='new' && <button className="btn btn-outline align-start" onClick={enrich} disabled={looking || !online}><Search size={15}/>{looking?'Looking…':'Find place online'}</button>}{editing==='new'&&<p className="form-help">Online lookup sends the place name to Photon/OpenStreetMap and the place name and general day area to Wikimedia Commons. Check all results before saving.</p>}{editing==='new'&&<label className="check-label"><input type="checkbox" checked={freeNew} onChange={event=>setFreeNew(event.target.checked)}/> Free to visit</label>}<label>Notes<textarea value={note} onChange={event=>setNote(event.target.value)} maxLength={500} rows={4} placeholder="Add a tip, time, or meeting point"/></label>{lookup && <p className="form-help">{lookup}</p>}{suggestion&&<div className="suggestion-block"><div className="enrich-preview"><img src={suggestion.url} alt={suggestion.alt} onError={()=>{setSuggestion(null);setUseSuggestion(false);setLookup('The suggested image could not be loaded. Save without a photo or try again later.');}}/><small><strong>{suggestion.caption}</strong><br/><PhotoAttribution photo={suggestion}/></small></div><label className="check-label"><input type="checkbox" checked={useSuggestion} onChange={event=>setUseSuggestion(event.target.checked)}/> This image matches; use it for this stop</label></div>}<button className="btn btn-primary" disabled={!name.trim()} onClick={saveEdit}><Check size={16}/> Save {editing==='new'?'stop':'note'}</button></div></Dialog>}
     {nearbyOpen && <Dialog title="Hungry right now?" subtitle={`Around ${day.location}. Results need an internet connection.`} onClose={()=>setNearbyOpen(false)}><div className="nearby-list">{nearbyStatus && <p className="form-help">{nearbyStatus}</p>}{nearby.map(place=><div className="nearby-item" key={place.id}><div><strong>{place.name}</strong><p>{[place.type,place.address,...(place.dietary||[])].filter(Boolean).join(' · ')}</p></div><a href={mapsUrl(place.name,typeof place.lat==='number' && typeof place.lon==='number' ? [place.lat,place.lon] : undefined)} target="_blank" rel="noreferrer" aria-label={`Open ${place.name} in Google Maps`}><ArrowUpRight size={17}/></a></div>)}<p className="form-help">OpenStreetMap contributors. Verify dietary suitability, prices and hours directly.</p></div></Dialog>}
   </div>;
 }

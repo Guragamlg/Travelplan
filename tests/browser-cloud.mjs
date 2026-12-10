@@ -2,11 +2,16 @@
 // Start the app with NEXT_PUBLIC_SUPABASE_URL=https://stub.example and a dummy public key.
 import assert from 'node:assert/strict';
 import {createECDH,createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright-core';
 const base=process.env.BASE_URL||'http://127.0.0.1:3000';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
 const keyPair=createECDH('prime256v1');keyPair.generateKeys();const vapid=keyPair.getPublicKey().toString('base64url');
 let room=null,failNotify=true;const events=new Map(),subscriptions=new Map(),notify=[];
+const photo={url:'https://upload.wikimedia.org/wikipedia/commons/thumb/1/12/Cloud_Detailed_View.jpg/900px-Cloud_Detailed_View.jpg',
+  source:'https://commons.wikimedia.org/wiki/File:Cloud_Detailed_View.jpg',credit:'Mock Photographer',license:'CC BY-SA 3.0 au',
+  licenseUrl:'https://creativecommons.org/licenses/by-sa/3.0/au/',sha1:'f'.repeat(40),alt:'Mock family lookout',caption:'Mock family lookout · verify this match'};
+const image=(await readFile('public/places/base-3-4.jpg')).toString('base64');
 const errors=[];
 async function configure(context){
   await context.addInitScript(()=>{
@@ -47,6 +52,12 @@ async function configure(context){
     }
     return route.fulfill({status:400,json:{error:'Bad action'}});
   });
+  await context.route('**/api/aggu-ai',route=>{
+    const message=route.request().postDataJSON().message;
+    if(!message.includes('Cloud detailed lookout'))return route.fulfill({status:503,json:{error:'Test provider unavailable'}});
+    return route.fulfill({json:{provider:'mock',reply:'Please review.',toolCall:{name:'add_itinerary_stop',args:{dayNumber:3,title:'Cloud detailed lookout',category:'nature',time:'09:45',address:'1 Example Road, Brisbane',coordinates:{lat:-27.45,lon:153.05},notes:'Bring water.',estimatedCostAud:12.5}}}});
+  });
+  await context.route('**/api/place-photo',route=>route.fulfill({json:{photo:route.request().postDataJSON().place==='Cloud detailed lookout'?photo:null}}));
   await context.route('**/api/weather?*',route=>route.fulfill({status:200,json:{temperature:26,uv:8}}));
   await context.route('**/api/fx',route=>route.fulfill({status:200,json:{rate:2.4,date:'2026-12-01',source:'Fawaz Ahmed exchange-api',fallback:false}}));
 }
@@ -61,6 +72,7 @@ async function ping(page,message){await page.getByRole('button',{name:'Family',e
 const a=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true}),b=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
 try{
   await configure(a);await configure(b);const pa=await open(a,'Guragam'),pb=await open(b,'Dad');
+  for(const page of [pa,pb])await page.evaluate(async({url,image})=>{const cache=await caches.open('long-way-wiki-v1');await cache.put(url,new Response(Uint8Array.from(atob(image),c=>c.charCodeAt(0)),{headers:{'content-type':'image/jpeg'}}));},{url:photo.url,image});
   await pa.getByRole('button',{name:'Family',exact:true}).click();
   await pa.getByLabel('Private home base address').fill('PRIVATE CLOUD TEST ADDRESS');
   await pa.getByRole('button',{name:'Save privately'}).click();
@@ -101,6 +113,17 @@ try{
   await pb.getByRole('button',{name:'Family',exact:true}).click();await pb.evaluate(()=>window.dispatchEvent(new Event('focus')));
   await pb.getByText('Offline family update',{exact:true}).waitFor({timeout:20000});await pb.waitForTimeout(500);
   assert.equal(notify.length,before,'imported updates do not generate new alerts');
+
+  // Exercise the maximum-detail photo event through two separate room clients.
+  await pa.getByRole('button',{name:'Open Aggu’s AI'}).click();await pa.getByLabel('Ask Aggu’s AI').fill('Add Cloud detailed lookout to day 3');await pa.getByRole('button',{name:'Send message'}).click();
+  const check=pa.getByLabel('This image matches; use it for this stop.');await check.waitFor();await check.check();
+  const photoWritten=pa.waitForResponse(response=>response.url().endsWith('/api/room')&&response.request().method()==='POST'&&response.ok()&&response.request().postDataJSON().action==='write'&&response.request().postDataJSON().events?.some(event=>event.data.name==='Cloud detailed lookout'),{timeout:20000});
+  await pa.getByRole('button',{name:'Apply change'}).click();await photoWritten;
+  const photoEvent=[...events.values()].find(event=>event.data.name==='Cloud detailed lookout');assert.equal(Object.keys(photoEvent.data).length,15);assert.equal(photoEvent.data.photoLicenseUrl,photo.licenseUrl);
+  await pa.getByRole('button',{name:'Close',exact:true}).click();await pb.getByRole('button',{name:'Days',exact:true}).click();await pb.getByRole('button',{name:/Koalas, lookouts/}).click();
+  await pb.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  const sharedPhoto=pb.locator('.stop-item').filter({has:pb.getByRole('heading',{name:/Cloud detailed lookout/})});await sharedPhoto.waitFor({timeout:20000});
+  assert.match(await sharedPhoto.textContent(),/Mock Photographer/);assert.equal(await sharedPhoto.getByRole('link',{name:'CC BY-SA 3.0 au'}).getAttribute('href'),photo.licenseUrl);
 
   // New assistant events remain local while offline, then reconcile across two
   // phones. A move and its compensating undo must project on the other phone.
@@ -149,5 +172,5 @@ try{
   assert.equal(await pb.getByLabel('Private home base address').inputValue(),'');
   assert.equal(await pb.getByLabel('Private Sydney Airbnb address').inputValue(),'');
   assert.deepEqual(errors,[]);
-  console.log('Mocked two-phone cloud test passed: private join, offline assistant updates, move/undo reconciliation, push retry, no import echo and cross-tab deduplication.');
+  console.log('Mocked two-phone cloud test passed: private join, 15-field photo sync, offline assistant updates, move/undo reconciliation, push retry, no import echo and cross-tab deduplication.');
 }finally{await a.close();await b.close();await browser.close();}

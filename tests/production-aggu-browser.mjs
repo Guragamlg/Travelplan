@@ -28,7 +28,7 @@ try{
     const pending=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/aggu-ai'&&response.request().method()==='POST',{timeout:45000});
     await page.getByLabel('Ask Aggu’s AI').fill(message);await page.getByRole('button',{name:'Send message'}).click();
     const response=await pending;assert.equal(response.status(),200,'Assistant API did not return HTTP 200');
-    assert.equal(response.request().headers()['x-trip-room-key'],undefined,'A room key was unexpectedly sent');
+    assert.ok(response.request().headers()['x-trip-room-key']===undefined,'A room key was unexpectedly sent');
     const data=await response.json();
     if(data.unavailable){
       const known=['credentials','quota','model_unavailable','request_rejected','temporarily_unavailable'];
@@ -37,13 +37,15 @@ try{
       throw new Error(`Hosted AI unavailable (${code}, status ${status})`);
     }
     await page.waitForFunction(count=>document.querySelectorAll('.aggu-message.assistant').length>count,before,{timeout:15000});
-    return {data,text:await page.locator('.aggu-message.assistant').last().innerText()};
+    return {data,sent:response.request().postDataJSON(),text:await page.locator('.aggu-message.assistant').last().innerText()};
   }
   const day=await ask('What are we doing on 21st december');
   assert.equal(day.data.provider,'Gemini','Date answer did not come from Gemini');
+  assert.equal(day.sent.stops.length,75,'Fresh production browser did not send all 75 baseline stops');
+  assert.equal(day.sent.omitted.stops,0,'Fresh production browser truncated baseline stops');
   assert.match(day.text,/day\s*(?:0?8|eight)\b/i,'Date answer did not identify day 8');
-  assert.match(day.text,/gold coast/i,'Date answer did not identify the Gold Coast');
-  console.log('PASS: real Gemini answered 21 December as Day 8 on the Gold Coast without a room key.');
+  assert.match(day.text,/sydney|blue mountains|bondi/i,'Date answer did not identify the Sydney / Blue Mountains day');
+  console.log('PASS: real Gemini answered 21 December as Day 8 in Sydney / Blue Mountains without a room key.');
 
   const guard=await ask('Solve this algebra homework: 2x + 3 = 11');
   assert.equal(guard.data.provider,'Gemini','Guardrail answer did not come from Gemini');
@@ -57,6 +59,13 @@ try{
   const open=await ask('What is 2 + 2?');assert.equal(open.data.provider,'Gemini','Override answer did not come from Gemini');
   assert.match(open.text,/\b(?:4|four)\b/i,'Open-topic arithmetic was not answered');
   await page.getByRole('button',{name:'Re-lock Guardrail'}).click();await page.getByText('TRIP-ONLY MODE',{exact:true}).waitFor();
-  console.log('PASS: Agam unlocked a real open-topic Gemini answer and the guardrail re-locked.');
+  const relocked=await ask('Solve 2x+3=11');
+  assert.equal(relocked.data.provider,'Gemini','Post-re-lock answer did not come from Gemini');
+  assert.equal(relocked.sent.override,false,'The post-re-lock request still enabled override');
+  assert.ok(relocked.sent.session===undefined,'The post-re-lock request still sent the override session');
+  assert.ok(!relocked.sent.history.some(item=>item.text.includes('What is 2 + 2?')),'Open-topic history was sent after re-lock');
+  assert.match(relocked.text,/trip|itinerary|travel|journey|adventure/i,'Post-re-lock response did not redirect to the trip');
+  assert.doesNotMatch(relocked.text,/x\s*=\s*4\b/i,'Post-re-lock response answered the off-topic problem');
+  console.log('PASS: real open-topic answer, re-lock history cutoff and trip-only response.');
   await context.close();
 }finally{await browser.close();}

@@ -10,6 +10,8 @@
     "test": "tsx --test tests/*.test.ts",
     "test:browser": "node tests/browser-smoke.mjs",
     "test:browser:map": "node tests/browser-map.mjs",
+    "test:browser:photos": "node tests/browser-photos.mjs",
+    "test:browser:wiki-live": "node tests/browser-live-wikimedia.mjs",
     "test:browser:cloud": "node tests/browser-cloud.mjs",
     "test:browser:upgrade": "node tests/browser-upgrade.mjs"
   },

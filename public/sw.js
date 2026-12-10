@@ -1,9 +1,11 @@
 /* Save the application shell and licensed photographs before leaving Wi-Fi. */
-const CACHE = 'long-way-shell-v12';
+importScripts('/places/manifest.js');
+const CACHE = 'long-way-shell-v13';
 const WIKI_CACHE = 'long-way-wiki-v1';
 const CORE = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
   '/photos/coast.webp','/photos/sydney.webp','/photos/brisbane.webp','/photos/mountains.webp','/photos/byron.webp','/photos/fireworks.webp','/photos/koala.webp','/photos/kangaroo.webp','/photos/dunes.webp',
-  '/photos/southbank.webp','/photos/bondi.webp','/photos/kiama.webp','/photos/opera.webp','/photos/ferry.webp','/photos/tamborine.webp','/photos/surfers.webp','/photos/taronga.webp','/photos/honey.webp','/photos/cookies.webp','/photos/boots.webp','/photos/art.webp'];
+  '/photos/southbank.webp','/photos/bondi.webp','/photos/kiama.webp','/photos/opera.webp','/photos/ferry.webp','/photos/tamborine.webp','/photos/surfers.webp','/photos/taronga.webp','/photos/honey.webp','/photos/cookies.webp','/photos/boots.webp','/photos/art.webp',
+  '/places/manifest.js',...PLACE_PHOTOS];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)).then(() => self.skipWaiting()));
 });
@@ -18,9 +20,12 @@ self.addEventListener('message', event => {
       try { const url = new URL(u, self.location.origin); return url.origin === self.location.origin && (url.pathname.startsWith('/_next/') || CORE.includes(url.pathname)); } catch { return false; }
     }) : [];
     const results = await Promise.allSettled(urls.map(async url => {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error('Resource unavailable');
-      await cache.put(url, response);
+      const saved = await cache.match(url);
+      try {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error('Resource unavailable');
+        await cache.put(url, response);
+      } catch (error) { if (!saved) throw error; }
     }));
     const core = await Promise.all(CORE.map(url => cache.match(url)));
     event.ports[0]?.postMessage({ ready: core.every(Boolean) && results.every(r => r.status === 'fulfilled'), cached: results.length, version:CACHE });
@@ -30,14 +35,26 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  // An optional Wikipedia thumbnail for a family-added place is cached only after it has loaded.
-  // Bound the cache and fall back to the bundled regional photo if it was never loaded.
-  if (url.protocol === 'https:' && (url.hostname === 'upload.wikimedia.org' || url.hostname === 'thumb.wikimedia.org') && request.destination === 'image') {
+  // Cache reviewed family-added Wikimedia photos after viewing. Prefer a CORS
+  // response so the same cached bytes can be read for an offline PDF. If a host
+  // does not allow CORS, keep the image display working via the normal opaque
+  // request; such a photo may be unavailable in an offline export.
+  if (url.protocol === 'https:' && (url.hostname === 'upload.wikimedia.org' || url.hostname === 'thumb.wikimedia.org') &&
+      (request.destination === 'image' || (request.destination === '' && request.mode === 'cors'))) {
     event.respondWith((async () => {
       const cache = await caches.open(WIKI_CACHE);
       const cached = await cache.match(request);
-      if (cached) return cached;
-      const response = await fetch(request);
+      if (cached && (request.mode !== 'cors' || cached.type !== 'opaque')) return cached;
+      let response;
+      try {
+        response = await fetch(new Request(request.url, {mode:'cors', credentials:'omit'}));
+        if (!response.ok) throw new Error('Readable photo unavailable');
+      } catch (error) {
+        // Only image elements can consume an opaque response. Keep their old
+        // no-CORS path; fetch-based PDF exports explicitly report a missing photo.
+        if (request.destination !== 'image' || request.mode !== 'no-cors') throw error;
+        response = await fetch(request);
+      }
       if (response.ok || response.type === 'opaque') {
         try { await cache.put(request, response.clone()); const keys = await cache.keys(); if (keys.length > 40) await cache.delete(keys[0]); } catch { /* Quota or privacy settings may prevent caching. */ }
       }

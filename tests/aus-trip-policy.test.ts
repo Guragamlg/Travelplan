@@ -94,7 +94,7 @@ test('administrator-provisioned rooms remain isolated and cannot be claimed by p
     await db.query("update public.aus_trip_itinerary set payload=jsonb_set(payload,'{day,title}',to_jsonb('Old plan'::text)) where room_id=$1 and id='longway-day-08-v1'",[hash(keyA)]);
     const protectedRows=()=>db.query("select room_id,id,payload::text,created_at::text from public.aus_trip_itinerary where payload->>'kind'<>'base_day' order by room_id,id");
     const before=(await protectedRows()).rows;
-    const refresh=await readFile('supabase/aus_trip_itinerary_refresh_v2.sql','utf8');
+    const refresh=await readFile('supabase/aus_trip_itinerary_refresh_v3.sql','utf8');
     await db.exec(refresh);await db.exec(refresh);
     assert.deepEqual((await protectedRows()).rows,before);
     assert.deepEqual((await db.query('select * from public.kairos_untouched')).rows,[{id:7,value:'sentinel'}]);

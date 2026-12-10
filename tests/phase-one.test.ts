@@ -111,8 +111,8 @@ test('offline Aggu rental, fuel and road-rule answers contain no old return book
   const road=localAggu('demerit points','dad',1,stops).reply;assert.match(road,/19–22 December/);assert.match(road,/year-round/);
 });
 
-test('both SQL seeds are generated from exactly the same 23 public days',async()=>{
-  for(const file of ['supabase/aus_trip_itinerary_seed.sql','supabase/aus_trip_itinerary_refresh_v2.sql']){
+test('current SQL seeds are generated from exactly the same 23 public days',async()=>{
+  for(const file of ['supabase/aus_trip_itinerary_seed.sql','supabase/aus_trip_itinerary_refresh_v3.sql']){
     const sql=await readFile(file,'utf8');const payloads=[...sql.matchAll(/\$day\$(.*?)\$day\$::jsonb/g)].map(match=>JSON.parse(match[1]));
     assert.deepEqual(payloads,days);assert.match(sql,/on conflict \(room_id,id\) do update/i);assert.match(sql,/payload->>'kind'='base_day'/);
     assert.doesNotMatch(sql,/private-sydney|private-base/i);
