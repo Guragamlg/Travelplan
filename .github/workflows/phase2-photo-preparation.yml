@@ -1,4 +1,4 @@
-name: Prepare attributed place photos
+name: Verify attributed place photos
 on:
   push:
     branches:
@@ -6,21 +6,25 @@ on:
     paths:
       - '.github/workflows/phase2-photo-preparation.yml'
       - 'scripts/collect-place-photo-candidates.mjs'
+      - 'scripts/place-photo-queries.json'
 permissions:
-  contents: read
+  contents: write
 jobs:
   prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: node scripts/collect-place-photo-candidates.mjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: photo-candidates
-          path: .photo-candidates/
-          if-no-files-found: error
-          retention-days: 1
+      - name: Save photo research to the current branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add .photo-work/candidates.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Collect Wikimedia photo candidates for review'
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
