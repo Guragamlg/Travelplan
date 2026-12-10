@@ -1,7 +1,7 @@
 [
   {
     "id": "base-1-0",
-    "query": "Brisbane Airport International Terminal Queensland"
+    "query": "Brisbane Airport international terminal exterior"
   },
   {
     "id": "base-1-1",
@@ -25,7 +25,7 @@
   },
   {
     "id": "base-3-0",
-    "query": "Hertz rental car Australia",
+    "query": "Toyota RAV4 Hybrid Queensland",
     "illustrative": true
   },
   {
@@ -149,7 +149,7 @@
   },
   {
     "id": "plan2-09-dunes",
-    "query": "Birubi Beach sand dunes"
+    "query": "Stockton dunes"
   },
   {
     "id": "plan2-09-koala",
@@ -209,7 +209,7 @@
   },
   {
     "id": "plan2-12-feast",
-    "query": "Christmas dinner table meal",
+    "query": "Christmas dinner",
     "illustrative": true
   },
   {
@@ -238,7 +238,7 @@
   },
   {
     "id": "plan2-14-pass",
-    "query": "Dreamworld roller coaster Gold Coast",
+    "query": "Dreamworld Gold Coast theme park",
     "illustrative": true
   },
   {
@@ -306,7 +306,7 @@
   },
   {
     "id": "base-6-0",
-    "query": "Toyota RAV4 Hybrid Australia",
+    "query": "Toyota RAV4 Cruiser Hybrid rear",
     "illustrative": true
   },
   {
