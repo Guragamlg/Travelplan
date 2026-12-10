@@ -322,5 +322,25 @@
   {
     "id": "base-23-0",
     "query": "Brisbane Airport International Terminal departures"
+  },
+  {
+    "id": "_bne",
+    "query": "Brisbane International Terminal"
+  },
+  {
+    "id": "_rav4",
+    "query": "2024 Toyota RAV4 Cruiser Hybrid"
+  },
+  {
+    "id": "_groceries",
+    "query": "fresh fruit vegetables grocery store"
+  },
+  {
+    "id": "_lonepine",
+    "query": "koala Lone Pine Sanctuary"
+  },
+  {
+    "id": "_manly",
+    "query": "Manly ferry Sydney"
   }
 ]
