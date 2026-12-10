@@ -26,7 +26,7 @@ for(const pick of picks){
   const file=await fetch(original,{headers,signal:AbortSignal.timeout(60000)});
   if(!file.ok||!/^image\//i.test(file.headers.get('content-type')||''))throw new Error(`Could not download ${pick.title}: ${file.status}`);
   const bytes=Buffer.from(await file.arrayBuffer());
-  if(bytes.length<2000||bytes.length>25_000_000||createHash('sha1').update(bytes).digest('hex')!==pick.sha1)throw new Error(`Original hash/size mismatch: ${pick.title}`);
+  if(bytes.length<2000||bytes.length>30_000_000||createHash('sha1').update(bytes).digest('hex')!==pick.sha1)throw new Error(`Original hash/size mismatch: ${pick.title}`);
   const resized=await sharp(bytes,{failOn:'error'}).rotate().resize({width:960,height:720,fit:'inside',withoutEnlargement:true}).jpeg({quality:80}).toBuffer();
   const localUrl=`/attractions/${pick.id}.jpg`;
   await writeFile(`public${localUrl}`,resized);
