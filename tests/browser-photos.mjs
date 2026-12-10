@@ -71,7 +71,7 @@ try{
   const phone=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true});await setup(phone);
   const m=await phone.newPage();m.on('pageerror',e=>errors.push(e.message));await m.goto(base,{waitUntil:'load'});await m.locator('#profile-heading').waitFor();
   await m.getByRole('button',{name:/Connection status/}).click();await m.getByText('Guide saved offline',{exact:true}).waitFor({timeout:90000});
-  const count=await m.evaluate(async()=>{const c=await caches.open('long-way-shell-v13');return (await c.keys()).filter(req=>new URL(req.url).pathname.startsWith('/places/')&&req.url.endsWith('.jpg')).length;});assert.equal(count,75);
+  const count=await m.evaluate(async()=>{const c=await caches.open('long-way-shell-v14');return (await c.keys()).filter(req=>new URL(req.url).pathname.startsWith('/places/')&&req.url.endsWith('.jpg')).length;});assert.equal(count,75);
   await m.getByRole('button',{name:'Close',exact:true}).click();
   // Seed a readable Wikimedia response (as a successful CORS image load would)
   // to test the actual worker's offline image-to-PDF path without provider access.

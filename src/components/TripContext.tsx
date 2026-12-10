@@ -2,12 +2,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { days } from '@/lib/trip';
 import { cacheItinerary, loadEvents, makeEvent, mergeEvents, saveEvents, validEvent, type EventKind, type TripEvent } from '@/lib/storage';
-import { assertStopRevision } from '@/lib/trip-events';
+import { allTripStops, assertStopRevision } from '@/lib/trip-events';
+import { attractionById, linkedAttractionStops } from '@/lib/attraction-guide';
 import { prepareOffline } from '@/lib/pwa';
 
 type ExpectedStop = {id:string;revision:string;allowDeleted?:boolean};
 type TripContextType = {
-  events: TripEvent[]; addEvent: (kind: EventKind, data: TripEvent['data'], afterEventId?:string, expectedStop?:ExpectedStop) => TripEvent;
+  events: TripEvent[]; addEvent: (kind: EventKind, data: TripEvent['data'], afterEventId?:string, expectedStop?:ExpectedStop, uniqueAttractionId?:string) => TripEvent;
   importEvents: (incoming: TripEvent[]) => number; online: boolean; offlineReady: boolean;
   storageReady: boolean; storageHealthy: boolean; refreshOffline: () => Promise<void>;
 };
@@ -50,10 +51,17 @@ export function TripProvider({ children }: {children: React.ReactNode}) {
     if (document.readyState === 'complete') start(); else window.addEventListener('load', start, {once:true});
     return () => { mounted = false; window.removeEventListener('online', update); window.removeEventListener('offline', update); window.removeEventListener('load', start); };
   }, [refreshOffline]);
-  const addEvent = useCallback((kind: EventKind, data: TripEvent['data'], afterEventId?:string, expectedStop?:ExpectedStop) => {
+  const addEvent = useCallback((kind: EventKind, data: TripEvent['data'], afterEventId?:string, expectedStop?:ExpectedStop, uniqueAttractionId?:string) => {
     // Use the synchronous ref, not a possibly stale render closure, for local
     // compare-and-append. Offline devices still reconcile by timestamp/ID.
     if(expectedStop) assertStopRevision(eventsRef.current,expectedStop.id,expectedStop.revision,expectedStop.allowDeleted);
+    if(uniqueAttractionId){
+      const attraction=attractionById(uniqueAttractionId);
+      if(!storageReady)throw new Error('The saved trip is still loading. Try again in a moment.');
+      if(!attraction||kind!=='place'||data.attractionId!==uniqueAttractionId)throw new Error('That attraction could not be checked.');
+      const matches=linkedAttractionStops(attraction,allTripStops(eventsRef.current));
+      if(matches.length)throw new Error(`A related stop is already on day ${matches[0].day}. Open it rather than adding another copy.`);
+    }
     const parent=afterEventId?eventsRef.current.find(item=>item.id===afterEventId):undefined;
     const event = makeEvent(kind, data, parent?Date.parse(parent.createdAt):0);
     if (!validEvent(event)) throw new Error('The update contains invalid data.');
@@ -62,7 +70,7 @@ export function TripProvider({ children }: {children: React.ReactNode}) {
     // Only locally-created events enter the notification outbox; QR/cloud imports do not.
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('longway:created', {detail:event}));
     return event;
-  }, [persist]);
+  }, [persist, storageReady]);
   const importEvents = useCallback((incoming: TripEvent[]) => {
     const existing = new Set(eventsRef.current.map(event => event.id));
     const added: TripEvent[] = [];

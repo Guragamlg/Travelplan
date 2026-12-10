@@ -1,8 +1,10 @@
 import { days } from './trip';
+import { ATTRACTION_RESEARCH_DATE } from '@/data/attractions';
 import { currentDayAlert, visibleDayNotes, visibleExpenses } from './trip-events';
 import { resolveTripDay, type AgguContextStop } from './aggu-context';
 import { parseAgguTool, toolMatchesUserIntent, type AgguToolCall } from './aggu-schema';
 import type { TripEvent } from './storage';
+import { attractionsInQuestion, linkedAttractionStops } from './attraction-guide';
 export type { AgguContextStop } from './aggu-context';
 export type LocalReply={reply:string;toolCall?:AgguToolCall};
 
@@ -56,6 +58,12 @@ export function localAggu(message:string,_profile:string,selectedDay:number,stop
   if(/\b(find|search|show|nearest|nearby|closest)\b/i.test(message)){
     const type=/\b(fuel|petrol|diesel)\b/i.test(message)?'fuel':/\b(parking|park\s*n|car\s*park)\b/i.test(message)?'parking':/\b(food|restaurant|halal|vegetarian|dining)\b/i.test(message)?'food':null;
     if(type){const toolCall=parseAgguTool('search_nearby_for_dad',{type});if(toolCall)return {reply:`Let’s look for ${type} around the selected day.`,toolCall};}
+  }
+  const attraction=attractionsInQuestion(message)[0];
+  if(attraction&&(!reference||/\b(?:ticket|tickets|price|prices|cost|costs|deal|deals|pass|passes|discount|entry|admission|children|child|ages|age)\b/i.test(message))){
+    const linked=linkedAttractionStops(attraction,stops);
+    const plan=linked.length?`Related current plan: ${linked.map(item=>`${item.name} on day ${item.day}`).join('; ')}.`:'This is an optional idea, not a stop or booking yet.';
+    return {reply:`${attraction.name}: ${attraction.price.label}. ${attraction.price.basis} Ages: ${attraction.ages} ${plan} ${attraction.timing} ${attraction.tip} Research snapshot ${ATTRACTION_RESEARCH_DATE}, not a live quote. Verify availability, fees and terms: ${attraction.sources[0].url}`};
   }
   if(reference||/\b(?:selected day|this day|today’s plan|today's plan|our itinerary)\b/i.test(message))return {reply:daySummary(day,stops,events)};
   if(/\b(fuel|petrol|diesel)\b/i.test(message))return {reply:'For 91 and 95 RON prices, compare Petrol Spy or NSW FuelCheck and keep notes in Dad’s dashboard. The 2026 RAV4 specifies 95 RON; rental vehicles vary, so check the actual fuel-door label and manual. I won’t invent pump prices.'};

@@ -11,6 +11,9 @@
     "test:browser": "node tests/browser-smoke.mjs",
     "test:browser:map": "node tests/browser-map.mjs",
     "test:browser:photos": "node tests/browser-photos.mjs",
+    "test:browser:attractions": "node tests/browser-attractions.mjs",
+    "test:browser:legacy-attractions": "node tests/browser-legacy-attractions.mjs",
+    "test:browser:legacy-cloud": "node tests/browser-legacy-cloud.mjs",
     "test:browser:wiki-live": "node tests/browser-live-wikimedia.mjs",
     "test:browser:cloud": "node tests/browser-cloud.mjs",
     "test:browser:upgrade": "node tests/browser-upgrade.mjs"

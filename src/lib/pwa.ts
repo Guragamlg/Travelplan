@@ -1,4 +1,4 @@
-const SHELL_VERSION = 'long-way-shell-v13';
+const SHELL_VERSION = 'long-way-shell-v14';
 
 export async function prepareOffline(): Promise<boolean> {
   if (!('serviceWorker' in navigator) || !('caches' in window)) return false;

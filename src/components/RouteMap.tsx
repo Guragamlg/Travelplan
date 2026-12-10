@@ -32,8 +32,8 @@ function Schematic() {
     <path d="M70 165 H 450" stroke="currentColor" strokeDasharray="2 8" opacity=".18"/><text x="69" y="158" fontSize="9" letterSpacing="1.5" fill="currentColor" opacity=".48" fontFamily="JetBrains Mono, monospace">STATE BORDER · +1 HR SOUTHBOUND</text>
   </svg>;
 }
-export function RouteMap({onDay}:{onDay:(day:number)=>void}) {
-  const [live,setLive]=useState(false),[mapError,setMapError]=useState(false),[day,setDay]=useState<number|null>(null);
+export function RouteMap({onDay,initialDay=null}:{onDay:(day:number)=>void;initialDay?:number|null}) {
+  const [live,setLive]=useState(false),[mapError,setMapError]=useState(false),[day,setDay]=useState<number|null>(initialDay);
   const [saved,setSaved]=useState<SavedMap[]>([]),[selectedMap,setSelectedMap]=useState<SavedMap|null>(null),[regionId,setRegionId]=useState(mapRegions[0].id);
   const [showStops,setShowStops]=useState(true),[busy,setBusy]=useState(false),[progress,setProgress]=useState('');
   const abort=useRef<AbortController|null>(null);const {online,events}=useTrip();

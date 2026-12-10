@@ -2,7 +2,7 @@ import { validEvent, type EventKind, type TripEvent } from './storage';
 import { categorySchema, ENTRY_CHANGE_TARGET, parseEntryChange, parseStopChange, STOP_CHANGE_TARGET, STOP_NOTE_PREFIX } from './trip-mutations';
 
 const fields:Record<EventKind,string[]>={
-  ping:['message','sender'], place:['day','name','note','free','lat','lon','photo','photoSource','photoCredit','photoLicense','photoAlt','photoCaption','photoHash','photoLicenseUrl','category','time','address','estimatedCostAud'],
+  ping:['message','sender'], place:['day','name','note','free','lat','lon','photo','photoSource','photoCredit','photoLicense','photoAlt','photoCaption','photoHash','photoLicenseUrl','category','time','address','estimatedCostAud','attractionId','optionLat','optionLon'],
   expense:['description','amount','category','day'], member:['memberId','name','role','status'],
   note:['day','target','note'], checklist:['list','item','done'],
 };
@@ -25,6 +25,11 @@ export function safeSharedEvent(value:unknown):value is TripEvent{
   if(value.kind==='note'&&typeof data.target==='string'&&data.target.startsWith(STOP_NOTE_PREFIX)&&!/^[A-Za-z0-9_-]{5,100}$/.test(data.target.slice(STOP_NOTE_PREFIX.length)))return false;
   if(value.kind==='expense'&&data.day!==undefined&&(!Number.isInteger(data.day)||Number(data.day)<1||Number(data.day)>23))return false;
   if(value.kind==='place'){
+    if(data.attractionId!==undefined&&(typeof data.attractionId!=='string'||!/^[a-z0-9-]{1,80}$/.test(data.attractionId)))return false;
+    if(data.optionLat!==undefined||data.optionLon!==undefined){
+      if(typeof data.attractionId!=='string'||typeof data.optionLat!=='number'||data.optionLat < -90||data.optionLat > 90||
+        typeof data.optionLon!=='number'||data.optionLon < -180||data.optionLon > 180||data.lat!==undefined||data.lon!==undefined)return false;
+    }
     if(data.category!==undefined&&!categorySchema.safeParse(data.category).success)return false;
     if(data.time!==undefined&&(typeof data.time!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(data.time)))return false;
     if(!optionalText('address',150))return false;

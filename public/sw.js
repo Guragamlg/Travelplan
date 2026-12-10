@@ -1,11 +1,11 @@
 /* Save the application shell and licensed photographs before leaving Wi-Fi. */
-importScripts('/places/manifest.js');
-const CACHE = 'long-way-shell-v13';
+importScripts('/places/manifest.js', '/attractions/manifest.js');
+const CACHE = 'long-way-shell-v14';
 const WIKI_CACHE = 'long-way-wiki-v1';
 const CORE = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
   '/photos/coast.webp','/photos/sydney.webp','/photos/brisbane.webp','/photos/mountains.webp','/photos/byron.webp','/photos/fireworks.webp','/photos/koala.webp','/photos/kangaroo.webp','/photos/dunes.webp',
   '/photos/southbank.webp','/photos/bondi.webp','/photos/kiama.webp','/photos/opera.webp','/photos/ferry.webp','/photos/tamborine.webp','/photos/surfers.webp','/photos/taronga.webp','/photos/honey.webp','/photos/cookies.webp','/photos/boots.webp','/photos/art.webp',
-  '/places/manifest.js',...PLACE_PHOTOS];
+  '/places/manifest.js',...PLACE_PHOTOS,'/attractions/manifest.js',...ATTRACTION_PHOTOS];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)).then(() => self.skipWaiting()));
 });

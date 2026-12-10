@@ -2,6 +2,7 @@ import type { TripEvent } from './storage';
 import { days, type Day, type Place, type PlaceKind } from './trip';
 import { legacyDays } from './trip-legacy-v1';
 import { placePhotos } from '../data/placePhotos';
+import { attractionPhotos } from '../data/attractionPhotos';
 import { photoIdentityKeys } from './photo-identity';
 import { safeSharedEvent } from './validate-shared-event';
 import { CORE_STOP_IDS, DAY_NOTE_TARGET, STOP_NOTE_PREFIX, parseEntryChange, parseStopChange } from './trip-mutations';
@@ -39,8 +40,14 @@ export function allTripStops(events:TripEvent[], baseline:Day[]=days):TripStop[]
   }
   for(const event of sorted){
     if(event.kind!=='place')continue;
-    const {name,note,free,lat,lon,photo,photoSource,photoCredit,photoLicense,photoAlt,photoCaption,photoHash,photoLicenseUrl,category,time,address,estimatedCostAud}=event.data;
-    const coordinates: [number,number] | undefined = typeof lat==='number' && typeof lon==='number' && lat>=-90 && lat<=90 && lon>=-180 && lon<=180 ? [lat,lon] : undefined;
+    const {name,note,free,lat,lon,optionLat,optionLon,photo,photoSource,photoCredit,photoLicense,photoAlt,photoCaption,photoHash,photoLicenseUrl,category,time,address,estimatedCostAud,attractionId}=event.data;
+    const optional=typeof attractionId==='string'&&/^[a-z0-9-]{1,80}$/.test(attractionId);
+    // The named option fields are ignored by pre-guide clients, preventing
+    // them from drawing an optional idea into the mandatory planning line.
+    // Ordinary lat/lon still support previously recorded attraction events.
+    const hasOptionPoint=optional&&(optionLat!==undefined||optionLon!==undefined);
+    const latitude=hasOptionPoint?optionLat:lat,longitude=hasOptionPoint?optionLon:lon;
+    const coordinates: [number,number] | undefined = typeof latitude==='number' && typeof longitude==='number' && latitude>=-90 && latitude<=90 && longitude>=-180 && longitude<=180 ? [latitude,longitude] : undefined;
     // Older auto-enriched photos were not explicitly confirmed and may match a
     // different place. Keep the underlying event, but do not display that image.
     // New suggestions carry their original SHA-1 after a human has reviewed them.
@@ -51,6 +58,8 @@ export function allTripStops(events:TripEvent[], baseline:Day[]=days):TripStop[]
     const day=Number(event.data.day), id=event.id;
     const stop:TripStop={id,day,order:1000+stops.length,deleted:false,core:false,revision:id,name:String(name),note:String(note),
       kind:typeof category==='string'&&kinds.includes(category as PlaceKind)?category as PlaceKind:'sight',free:free===true,coordinates,
+      // A catalogue addition is an optional idea, not a mandatory route-line point.
+      ...(optional?{attractionId:attractionId as string,routeOption:true}:{}),
       ...(typeof time==='string'?{time}:{}),...(typeof address==='string'?{address}:{}),
       ...(typeof estimatedCostAud==='number'?{estimatedCostAud}:{}),
       photoUrl:attributed?photo as string:undefined,photoSource:attributed?photoSource as string:undefined,
@@ -116,7 +125,7 @@ export function allTripStops(events:TripEvent[], baseline:Day[]=days):TripStop[]
   // Concurrent offline edits can choose the same Wikimedia file. Resolve that
   // deterministically after sync: baseline sources are reserved; then the first
   // family event keeps the image and later duplicates display 'unavailable'.
-  const used=new Set(Object.values(placePhotos).flatMap(photoIdentityKeys));
+  const used=new Set([...Object.values(placePhotos),...Object.values(attractionPhotos)].flatMap(photoIdentityKeys));
   for(const stop of stops){
     if(placePhotos[stop.id]||!stop.photoUrl)continue;
     const keys=photoIdentityKeys({url:stop.photoUrl,source:stop.photoSource,sha1:stop.photoHash});

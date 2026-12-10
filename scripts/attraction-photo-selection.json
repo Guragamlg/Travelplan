@@ -1,0 +1,62 @@
+[
+  {
+    "id": "whitewater-world",
+    "title": "File:WhiteWater World from Dreamworld Parking Lot.jpg",
+    "sha1": "553e407bbec6ca293cd57390ce41cd933029f714",
+    "credit": "Frozen-Coke-Rocks at English Wikipedia",
+    "license": "Public domain",
+    "caption": "WhiteWater World from the Dreamworld car park, 2007",
+    "alt": "Historical view of WhiteWater World from the Dreamworld car park",
+    "illustrative": false
+  },
+  {
+    "id": "sydney-action-park",
+    "title": "File:Tower 1, Wet'n'Wild Sydney- Bomborra and Tantrum (22610574164).jpg",
+    "sha1": "057f49f0ed8ba69175448753b299a124fee2cc38",
+    "credit": "Mary and Andrew",
+    "license": "CC BY 4.0",
+    "caption": "Sydney Action Park under its former name, Wet’n’Wild Sydney, 2015",
+    "alt": "Historical view of the Bomborra and Tantrum slides at the former Wet’n’Wild Sydney",
+    "illustrative": false
+  },
+  {
+    "id": "jamberoo",
+    "title": "File:Jamberoo Action Park.jpg",
+    "sha1": "f442b98cbeb1bd43d2d1e64a2c6b3d169c1cf3fd",
+    "credit": "Wykymania",
+    "license": "CC BY-SA 3.0",
+    "caption": "Jamberoo Action Park, historical photo uploaded in 2008",
+    "alt": "Historical view of Jamberoo Action Park",
+    "illustrative": false
+  },
+  {
+    "id": "cockatoo-island",
+    "title": "File:CockatooIslandPanorama.jpg",
+    "sha1": "e950e78e13a8a073b342fdfa3cb89091f01df0fd",
+    "credit": "spud murphy",
+    "license": "CC BY-SA 2.0",
+    "caption": "Cockatoo Island / Wareamah from the air, 2008",
+    "alt": "Historical aerial view of Cockatoo Island in Sydney Harbour",
+    "illustrative": false
+  },
+  {
+    "id": "tropical-fruit-world",
+    "title": "File:Big Avocado.jpg",
+    "sha1": "92a35fae0342d9e517d9556944db5dd6dca8320f",
+    "credit": "BrisbanePom",
+    "license": "Public domain",
+    "caption": "The Big Avocado at Tropical Fruit World, 2010",
+    "alt": "Historical photo of the Big Avocado at Tropical Fruit World",
+    "illustrative": false
+  },
+  {
+    "id": "irukandji",
+    "title": "File:Cowtail stingray australia2.jpg",
+    "sha1": "2b96bf577ee362ae4757d88315c5b68a9d7a99f2",
+    "credit": "dennis and aimee jonez",
+    "license": "CC BY-SA 2.0",
+    "caption": "Illustrative · cowtail stingray off Australia, not Irukandji",
+    "alt": "Illustrative photo of a cowtail stingray off Australia, not at Irukandji",
+    "illustrative": true
+  }
+]

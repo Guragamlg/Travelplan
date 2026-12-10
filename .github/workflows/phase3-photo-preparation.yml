@@ -1,0 +1,35 @@
+name: Audit attributed attraction photos
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acquire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Reacquire and audit the selected Commons files
+        shell: bash
+        run: node scripts/download-attraction-photos.mjs 2>&1 | tee photo-acquisition-report.txt
+      - name: Upload audited files for human review
+        uses: actions/upload-artifact@v4
+        with:
+          name: attraction-photo-audit
+          path: |
+            photo-acquisition-report.txt
+            public/attractions/
+            src/data/attractionPhotos.ts
+          if-no-files-found: error
+      - name: Upload the failure report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: attraction-photo-audit-failure
+          path: photo-acquisition-report.txt
+          if-no-files-found: warn

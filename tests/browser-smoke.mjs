@@ -114,8 +114,8 @@ try {
   await sameDeviceTab.getByRole('button',{name:'Family',exact:true}).click();
   assert.deepEqual(await pa.evaluate(()=>[document.documentElement.scrollWidth,innerWidth]),[390,390]);
   await waitSaved(pa);await closeDialog(pa);await waitSaved(pb);await closeDialog(pb);
-  const cache=await pa.evaluate(async()=>{const shell=await caches.open('long-way-shell-v13');return {names:await caches.keys(),icon:!!(await shell.match('/icons/icon.svg')),places:(await shell.keys()).filter(request=>new URL(request.url).pathname.startsWith('/places/')&&request.url.endsWith('.jpg')).length};});
-  assert.ok(cache.names.includes('long-way-shell-v13'));assert.equal(cache.icon,true);assert.equal(cache.places,75);
+  const cache=await pa.evaluate(async()=>{const shell=await caches.open('long-way-shell-v14');return {names:await caches.keys(),icon:!!(await shell.match('/icons/icon.svg')),places:(await shell.keys()).filter(request=>new URL(request.url).pathname.startsWith('/places/')&&request.url.endsWith('.jpg')).length};});
+  assert.ok(cache.names.includes('long-way-shell-v14'));assert.equal(cache.icon,true);assert.equal(cache.places,75);
 
   // Preferences remain reachable on a phone and survive the local reload.
   await pa.getByRole('button',{name:'Settings: switch profile and preferences'}).click();
@@ -226,7 +226,7 @@ try {
   // Simulate a previously installed worker, then update it. Readiness must wait
   // for activation, and fetches must ignore unrelated/older caches.
   const upgrade=await browser.newContext(options);await configure(upgrade);
-  const oldWorker=(await readFile('public/sw.js','utf8')).replaceAll('long-way-shell-v13','long-way-shell-v3');
+  const oldWorker=(await readFile('public/sw.js','utf8')).replaceAll('long-way-shell-v14','long-way-shell-v3');
   await upgrade.route('**/sw.js',route=>route.fulfill({status:200,contentType:'application/javascript',body:oldWorker}));
   const up=await upgrade.newPage();up.on('pageerror',error=>errors.push(error.message));
   await up.goto(`${base}/manifest.webmanifest`);
@@ -241,7 +241,7 @@ try {
   await up.getByRole('button',{name:'Retry'}).click();
   await up.getByText('Guide saved offline').waitFor({timeout:45000});
   const upgraded=await up.evaluate(async()=>({keys:await caches.keys(),state:(await navigator.serviceWorker.getRegistration()).active.state}));
-  assert.equal(upgraded.state,'activated');assert.ok(upgraded.keys.includes('long-way-shell-v13'));assert.ok(!upgraded.keys.includes('long-way-shell-v3'));
+  assert.equal(upgraded.state,'activated');assert.ok(upgraded.keys.includes('long-way-shell-v14'));assert.ok(!upgraded.keys.includes('long-way-shell-v3'));
   await upgrade.setOffline(true);
   assert.match(await up.evaluate(async()=>(await fetch('/icons/icon.svg')).text()),/<svg/);
   await up.reload({waitUntil:'domcontentloaded'});await up.getByRole('heading',{name:/The long way/}).waitFor();
